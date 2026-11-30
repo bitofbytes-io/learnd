@@ -31,8 +31,7 @@ templ-watch: ## Watch templ files and regenerate on change
 check-templ: ## Fail on tracked or untracked generated template changes
 	@sh scripts/check-templ.sh
 
-lint: ## Check Go formatting and pinned static analysis
-	@sh scripts/check-gofmt.sh
+lint: ## Run pinned golangci-lint (static analysis and gofmt)
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
 vuln: ## Fail on reachable known vulnerabilities (pinned govulncheck)
