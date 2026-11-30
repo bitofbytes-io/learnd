@@ -7,54 +7,48 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/generative-ai-go/genai"
-	"google.golang.org/api/option"
+	"google.golang.org/genai"
 )
 
 const (
-	geminiProvider     = "gemini"
-	geminiDefaultModel = "gemini-3.1-flash-lite"
-	geminiVersion      = "1.0.0"
+	geminiProvider      = "gemini"
+	geminiDefaultModel  = "gemini-3.1-flash-lite"
+	geminiVersion       = "1.0.0"
+	geminiAPIVersion    = "v1beta"
+	geminiRetryAttempts = 5
 )
 
 // GeminiSummarizer implements Summarizer using Google's Gemini API
 type GeminiSummarizer struct {
 	client    *genai.Client
-	model     *genai.GenerativeModel
+	config    *genai.GenerateContentConfig
 	modelName string
 }
 
 // NewGeminiSummarizerWithModel creates a new Gemini summarizer using the given model.
 func NewGeminiSummarizerWithModel(ctx context.Context, apiKey, modelName string) (*GeminiSummarizer, error) {
-	return newGeminiSummarizer(ctx, apiKey, modelName)
+	return newGeminiSummarizer(ctx, apiKey, modelName, "")
 }
 
-// apiKeyHeaderTransport sends the API key in the X-Goog-Api-Key header. The
-// client's built-in API key option appends it to the URL query string instead,
-// where it ends up in transport error messages and logs.
-type apiKeyHeaderTransport struct {
-	apiKey string
-	base   http.RoundTripper
-}
-
-func (t apiKeyHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("X-Goog-Api-Key", t.apiKey)
-	return t.base.RoundTrip(req)
-}
-
-// newGeminiSummarizer builds the summarizer; extra client options let tests
-// point the client at a local server.
-func newGeminiSummarizer(ctx context.Context, apiKey, modelName string, extra ...option.ClientOption) (*GeminiSummarizer, error) {
-	// The custom HTTP client carries the key for REST calls. WithAPIKey is kept
-	// because the client library still requires it to initialize its gRPC cache
-	// client, which this package does not use.
-	opts := append([]option.ClientOption{
-		option.WithAPIKey(apiKey),
-		option.WithHTTPClient(&http.Client{Transport: apiKeyHeaderTransport{apiKey: apiKey, base: http.DefaultTransport}}),
-	}, extra...)
-
-	client, err := genai.NewClient(ctx, opts...)
+// newGeminiSummarizer builds the summarizer; a non-empty baseURL lets tests
+// point the client at a local server. The client sends the API key in the
+// x-goog-api-key header, so it never appears in URLs or transport errors.
+func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string) (*GeminiSummarizer, error) {
+	// Only 503 is retried, with the SDK's backoff; the caller's context bounds
+	// the total wait.
+	attempts := int32(geminiRetryAttempts)
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL:    baseURL,
+			APIVersion: geminiAPIVersion,
+			RetryOptions: &genai.HTTPRetryOptions{
+				Attempts:        &attempts,
+				HTTPStatusCodes: []int32{http.StatusServiceUnavailable},
+			},
+		},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Gemini client: %w", err)
 	}
@@ -64,18 +58,15 @@ func newGeminiSummarizer(ctx context.Context, apiKey, modelName string, extra ..
 		modelName = geminiDefaultModel
 	}
 
-	model := client.GenerativeModel(modelName)
-
 	// Configure for concise summaries
 	temp := float32(0.3)
-	model.Temperature = &temp
-
-	maxTokens := int32(150)
-	model.MaxOutputTokens = &maxTokens
 
 	return &GeminiSummarizer{
-		client:    client,
-		model:     model,
+		client: client,
+		config: &genai.GenerateContentConfig{
+			Temperature:     &temp,
+			MaxOutputTokens: 150,
+		},
 		modelName: modelName,
 	}, nil
 }
@@ -87,9 +78,12 @@ func (g *GeminiSummarizer) Version() string  { return geminiVersion }
 func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*Result, error) {
 	prompt := buildPrompt(input)
 
-	resp, err := g.model.GenerateContent(ctx, genai.Text(prompt))
+	resp, err := g.client.Models.GenerateContent(ctx, g.modelName, genai.Text(prompt), g.config)
 	if err != nil {
 		return nil, fmt.Errorf("gemini generation failed: %w", err)
+	}
+	if err := blockedError(resp); err != nil {
+		return nil, err
 	}
 
 	text := extractText(resp)
@@ -142,22 +136,26 @@ func buildPrompt(input Input) string {
 	return sb.String()
 }
 
-func extractText(resp *genai.GenerateContentResponse) string {
-	if resp == nil || len(resp.Candidates) == 0 {
-		return ""
+// blockedError reports a prompt or candidate that Gemini blocked, which would
+// otherwise surface as an empty response.
+func blockedError(resp *genai.GenerateContentResponse) error {
+	if resp == nil {
+		return nil
 	}
-
-	candidate := resp.Candidates[0]
-	if candidate.Content == nil || len(candidate.Content.Parts) == 0 {
-		return ""
+	if fb := resp.PromptFeedback; fb != nil && fb.BlockReason != "" && fb.BlockReason != genai.BlockedReasonUnspecified {
+		return fmt.Errorf("blocked: prompt: %s", fb.BlockReason)
 	}
-
-	var result strings.Builder
-	for _, part := range candidate.Content.Parts {
-		if text, ok := part.(genai.Text); ok {
-			result.WriteString(string(text))
+	for _, c := range resp.Candidates {
+		if c != nil && (c.FinishReason == genai.FinishReasonSafety || c.FinishReason == genai.FinishReasonRecitation) {
+			return fmt.Errorf("blocked: candidate: %s", c.FinishReason)
 		}
 	}
+	return nil
+}
 
-	return strings.TrimSpace(result.String())
+func extractText(resp *genai.GenerateContentResponse) string {
+	if resp == nil {
+		return ""
+	}
+	return strings.TrimSpace(resp.Text())
 }
