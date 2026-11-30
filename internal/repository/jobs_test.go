@@ -13,6 +13,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// seedSummaryCache inserts a cache row with the same SQL CompleteSummary uses.
+func seedSummaryCache(t *testing.T, pool *pgxpool.Pool, cache *model.SummaryCache) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), storeSummaryCacheSQL,
+		cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedJob(t *testing.T, pool *pgxpool.Pool, ready bool) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
@@ -130,9 +140,7 @@ func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	cached := &model.SummaryCache{URLHash: SummaryURLHash("https://example.test/article"), CanonicalURL: "https://example.test/article", SummaryText: "old cache", Provider: "fake", Model: "fake", Version: "1"}
-	if err := cacheRepo.Store(ctx, cached); err != nil {
-		t.Fatal(err)
-	}
+	seedSummaryCache(t, pool, cached)
 	old, err := repo.ClaimJob(ctx, SummaryJob)
 	if err != nil {
 		t.Fatal(err)
@@ -209,13 +217,10 @@ func TestSummaryCacheFailureRollsBackEntry(t *testing.T) {
 func TestRefreshCacheFailureDoesNotRevokeClaim(t *testing.T) {
 	pool := testdb.New(t)
 	repo := NewEntryRepository(pool)
-	cacheRepo := NewSummaryCacheRepository(pool)
 	ctx := context.Background()
 	id := seedJob(t, pool, true)
 	cached := &model.SummaryCache{URLHash: SummaryURLHash("https://example.test/article"), CanonicalURL: "https://example.test/article", SummaryText: "old", Provider: "fake", Model: "fake", Version: "1"}
-	if err := cacheRepo.Store(ctx, cached); err != nil {
-		t.Fatal(err)
-	}
+	seedSummaryCache(t, pool, cached)
 	claim, err := repo.ClaimJob(ctx, SummaryJob)
 	if err != nil {
 		t.Fatal(err)

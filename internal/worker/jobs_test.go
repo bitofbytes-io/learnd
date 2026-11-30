@@ -18,6 +18,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// seedSummaryCache inserts a cache row, mirroring the upsert CompleteSummary runs.
+func seedSummaryCache(t *testing.T, pool *pgxpool.Pool, cache *model.SummaryCache) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `INSERT INTO summary_cache (url_hash, canonical_url, summary_text, provider, model, version)
+ VALUES ($1, $2, $3, $4, $5, $6)
+ ON CONFLICT (url_hash) DO UPDATE SET summary_text = EXCLUDED.summary_text, provider = EXCLUDED.provider,
+ model = EXCLUDED.model, version = EXCLUDED.version, created_at = NOW()`,
+		cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 type fakeSummarizer struct {
 	call func(context.Context, summarizer.Input) (*summarizer.Result, error)
 }
@@ -118,9 +131,7 @@ func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 	}
 	// Even a cache inserted by another entry after reset cannot satisfy explicit refresh.
 	oldCache := &model.SummaryCache{URLHash: repository.SummaryURLHash(entry.SourceURL), CanonicalURL: entry.SourceURL, SummaryText: "also stale", Provider: "fake", Model: "fake", Version: "1"}
-	if err := cache.Store(context.Background(), oldCache); err != nil {
-		t.Fatal(err)
-	}
+	seedSummaryCache(t, pool, oldCache)
 	var calls int
 	fresh := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
 		calls++
