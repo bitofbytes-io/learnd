@@ -142,7 +142,7 @@ func blockedError(resp *genai.GenerateContentResponse) error {
 	if resp == nil {
 		return nil
 	}
-	if fb := resp.PromptFeedback; fb != nil && fb.BlockReason != "" {
+	if fb := resp.PromptFeedback; fb != nil && fb.BlockReason != "" && fb.BlockReason != genai.BlockedReasonUnspecified {
 		return fmt.Errorf("blocked: prompt: %s", fb.BlockReason)
 	}
 	for _, c := range resp.Candidates {

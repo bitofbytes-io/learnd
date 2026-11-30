@@ -93,6 +93,12 @@ func TestGeminiSummarizeResponses(t *testing.T) {
 			wantErr: "blocked: candidate: SAFETY",
 		},
 		{
+			name:     "unspecified prompt block reason is ignored",
+			status:   http.StatusOK,
+			body:     `{"promptFeedback":{"blockReason":"BLOCKED_REASON_UNSPECIFIED"},"candidates":[{"content":{"parts":[{"text":"fine"}]}}]}`,
+			wantText: "fine",
+		},
+		{
 			name:    "prompt blocked by safety",
 			status:  http.StatusOK,
 			body:    `{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_HARASSMENT","probability":"HIGH"}]}}`,
