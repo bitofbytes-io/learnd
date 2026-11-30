@@ -119,6 +119,17 @@ func (r *EntryRepository) CompleteEnrichment(ctx context.Context, claim *JobClai
 	return nil
 }
 
+const storeSummaryCacheSQL = `
+		INSERT INTO summary_cache (url_hash, canonical_url, summary_text, provider, model, version)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (url_hash) DO UPDATE SET
+			summary_text = EXCLUDED.summary_text,
+			provider = EXCLUDED.provider,
+			model = EXCLUDED.model,
+			version = EXCLUDED.version,
+			created_at = NOW()
+	`
+
 // CompleteSummary commits the entry and optional cache atomically. Lock ordering
 // matches ResetSummary: entry first, cache second. Losing ownership writes neither.
 func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, result *SummaryResult, cache *model.SummaryCache) error {
