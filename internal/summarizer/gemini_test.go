@@ -11,8 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/api/googleapi"
-	"google.golang.org/api/option"
+	"google.golang.org/genai"
 
 	"github.com/drywaters/learnd/internal/model"
 )
@@ -25,11 +24,10 @@ func newTestSummarizer(t *testing.T, handler http.HandlerFunc) *GeminiSummarizer
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", option.WithEndpoint(srv.URL))
+	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", srv.URL)
 	if err != nil {
 		t.Fatalf("newGeminiSummarizer: %v", err)
 	}
-	t.Cleanup(func() { _ = g.client.Close() })
 	return g
 }
 
@@ -92,13 +90,13 @@ func TestGeminiSummarizeResponses(t *testing.T) {
 			name:    "candidate blocked by safety",
 			status:  http.StatusOK,
 			body:    `{"candidates":[{"finishReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","probability":"HIGH"}]}]}`,
-			wantErr: "blocked: candidate: FinishReasonSafety",
+			wantErr: "blocked: candidate: SAFETY",
 		},
 		{
 			name:    "prompt blocked by safety",
 			status:  http.StatusOK,
 			body:    `{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_HARASSMENT","probability":"HIGH"}]}}`,
-			wantErr: "blocked: prompt: BlockReasonSafety",
+			wantErr: "blocked: prompt: SAFETY",
 		},
 		{
 			name:     "rate limited",
@@ -154,9 +152,9 @@ func TestGeminiSummarizeResponses(t *testing.T) {
 					t.Errorf("error = %q, want it to contain %q", err, tt.wantErr)
 				}
 				if tt.wantCode != 0 {
-					var apiErr *googleapi.Error
+					var apiErr genai.APIError
 					if !errors.As(err, &apiErr) {
-						t.Fatalf("error %v does not wrap *googleapi.Error", err)
+						t.Fatalf("error %v does not wrap genai.APIError", err)
 					}
 					if apiErr.Code != tt.wantCode {
 						t.Errorf("API error code = %d, want %d", apiErr.Code, tt.wantCode)
@@ -182,7 +180,7 @@ func TestGeminiSummarizeResponses(t *testing.T) {
 }
 
 // The Gemini client retries 503 responses itself, so a transient outage is
-// absorbed and a persistent one is only bounded by the caller's context.
+// absorbed and a persistent one is bounded by the caller's context.
 func TestGeminiSummarizeServiceUnavailable(t *testing.T) {
 	const unavailable = `{"error":{"code":503,"message":"overloaded","status":"UNAVAILABLE"}}`
 
@@ -319,11 +317,10 @@ func TestGeminiSummarizeRequest(t *testing.T) {
 
 func TestGeminiSummarizeTransportErrorOmitsAPIKey(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
-	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", option.WithEndpoint(srv.URL))
+	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", srv.URL)
 	if err != nil {
 		t.Fatalf("newGeminiSummarizer: %v", err)
 	}
-	t.Cleanup(func() { _ = g.client.Close() })
 	srv.Close() // connection refused from here on
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -385,7 +382,6 @@ func TestNewGeminiSummarizerWithModel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewGeminiSummarizerWithModel: %v", err)
 			}
-			t.Cleanup(func() { _ = g.client.Close() })
 
 			if g.Model() != tt.wantModel {
 				t.Errorf("Model() = %q, want %q", g.Model(), tt.wantModel)
