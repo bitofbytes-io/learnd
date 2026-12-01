@@ -112,6 +112,13 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 }
 
 func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
+	const (
+		// The deadline must outlast the observation window so slow CI can still
+		// see the SQL running, yet stay well below the migration's pg_sleep(10).
+		slowSQLObserveBudget = 3 * time.Second
+		totalDeadline        = 5 * time.Second
+		interruptGrace       = 3 * time.Second
+	)
 	for _, mode := range []string{"total deadline", "caller cancellation"} {
 		t.Run(mode, func(t *testing.T) {
 			pool := testdb.NewEmpty(t)
@@ -123,20 +130,23 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 				"001_probe.sql": first["001_probe.sql"],
 				"002_slow.sql":  {Data: []byte("-- +goose Up\nALTER TABLE deadline_probe ADD COLUMN note TEXT;\nSELECT pg_sleep(10) /* migration_cancel_probe */;\n")},
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), totalDeadline)
 			defer cancel()
 			wantErr := context.DeadlineExceeded
+			// Once observed, the deadline subtest still has to wait out its deadline.
+			completionBudget := totalDeadline + interruptGrace
 			if mode == "caller cancellation" {
 				ctx, cancel = context.WithCancel(context.Background())
 				defer cancel()
 				wantErr = context.Canceled
+				completionBudget = interruptGrace
 			}
 			done := make(chan error, 1)
 			start := time.Now()
 			go func() { done <- testApply(ctx, pool, pending, lockRetries) }()
 			// Observe the SQL in PostgreSQL so cancellation definitely interrupts the
 			// migration itself, after its ALTER TABLE and lock acquisition.
-			waitCtx, stopWait := context.WithTimeout(context.Background(), 3*time.Second)
+			waitCtx, stopWait := context.WithTimeout(context.Background(), slowSQLObserveBudget)
 			defer stopWait()
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
@@ -164,10 +174,10 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 				if !errors.Is(err, wantErr) {
 					t.Fatalf("apply error = %v, want %v", err, wantErr)
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(completionBudget):
 				t.Fatal("interrupted migration did not stop")
 			}
-			if elapsed := time.Since(start); elapsed > 6*time.Second {
+			if elapsed := time.Since(start); elapsed > slowSQLObserveBudget+completionBudget {
 				t.Fatalf("migration exceeded test budget: %v", elapsed)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
@@ -241,14 +251,17 @@ func TestBoundedUnlockLockerAddsDeadlineToDetachedContext(t *testing.T) {
 	inner := &recordingLocker{}
 	// Goose passes a context detached from the startup deadline.
 	detached := context.WithoutCancel(context.Background())
-	start := time.Now()
+	before := time.Now()
 	if err := (boundedUnlockLocker{inner}).SessionUnlock(detached, nil); err != nil {
 		t.Fatal(err)
 	}
+	after := time.Now()
 	if !inner.hasDeadline {
 		t.Fatal("unlock context has no deadline")
 	}
-	if remaining := inner.unlockDeadline.Sub(start); remaining > unlockTimeout+time.Second {
-		t.Fatalf("unlock deadline = %v from start, want about %v", remaining, unlockTimeout)
+	// The deadline is set inside the call, so it must fall within unlockTimeout of
+	// timestamps taken before and after it.
+	if earliest, latest := before.Add(unlockTimeout), after.Add(unlockTimeout); inner.unlockDeadline.Before(earliest) || inner.unlockDeadline.After(latest) {
+		t.Fatalf("unlock deadline = %v, want between %v and %v", inner.unlockDeadline, earliest, latest)
 	}
 }
