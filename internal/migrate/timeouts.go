@@ -13,11 +13,12 @@ import (
 const (
 	// startupTimeout bounds all migration work, including lock waiting.
 	startupTimeout = 60 * time.Second
-	// lockRetries is the number of one-second lock polls (about 30 seconds
-	// when queries respond promptly).
+	// lockRetries is the number of one-second retries after the initial lock
+	// acquisition attempt (about 30 seconds of waiting when queries respond
+	// promptly).
 	lockRetries uint64 = 30
-	// unlockRetries is the number of one-second unlock attempts (about 5 seconds
-	// when queries respond promptly).
+	// unlockRetries is the number of one-second retries after the initial
+	// unlock attempt (about 5 seconds of waiting when queries respond promptly).
 	unlockRetries uint64 = 5
 	// unlockTimeout bounds the detached unlock context, including an in-flight
 	// query that the retry count cannot interrupt.
