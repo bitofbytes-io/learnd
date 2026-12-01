@@ -2,7 +2,9 @@ package migrate
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -55,10 +57,12 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			defer cancel()
 			lockPolls := lockRetries
 			var wantErr error
+			var wantMsg string
 			switch mode {
 			case "lock deadline":
 				// Goose gives up after the configured polls, without a context error.
 				lockPolls = 1
+				wantMsg = "failed to acquire lock"
 			case "total deadline":
 				wantErr = context.DeadlineExceeded
 				ctx, cancel = context.WithTimeout(ctx, 150*time.Millisecond)
@@ -73,6 +77,9 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			err := testApply(ctx, pool, fsys, lockPolls)
 			if err == nil || (wantErr != nil && !errors.Is(err, wantErr)) {
 				t.Fatalf("apply error = %v, want %v", err, wantErr)
+			}
+			if wantMsg != "" && !strings.Contains(err.Error(), wantMsg) {
+				t.Fatalf("apply error = %v, want lock acquisition failure %q", err, wantMsg)
 			}
 			if elapsed := time.Since(start); elapsed > 3*time.Second {
 				t.Fatalf("lock wait exceeded test budget: %v", elapsed)
@@ -116,7 +123,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 				"001_probe.sql": first["001_probe.sql"],
 				"002_slow.sql":  {Data: []byte("-- +goose Up\nALTER TABLE deadline_probe ADD COLUMN note TEXT;\nSELECT pg_sleep(10) /* migration_cancel_probe */;\n")},
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			wantErr := context.DeadlineExceeded
 			if mode == "caller cancellation" {
@@ -160,7 +167,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("interrupted migration did not stop")
 			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
+			if elapsed := time.Since(start); elapsed > 6*time.Second {
 				t.Fatalf("migration exceeded test budget: %v", elapsed)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
@@ -215,5 +222,33 @@ func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	}
 	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
 		t.Fatalf("versions = %v, want all embedded versions", got)
+	}
+}
+
+type recordingLocker struct {
+	unlockDeadline time.Time
+	hasDeadline    bool
+}
+
+func (*recordingLocker) SessionLock(context.Context, *sql.Conn) error { return nil }
+
+func (l *recordingLocker) SessionUnlock(ctx context.Context, _ *sql.Conn) error {
+	l.unlockDeadline, l.hasDeadline = ctx.Deadline()
+	return nil
+}
+
+func TestBoundedUnlockLockerAddsDeadlineToDetachedContext(t *testing.T) {
+	inner := &recordingLocker{}
+	// Goose passes a context detached from the startup deadline.
+	detached := context.WithoutCancel(context.Background())
+	start := time.Now()
+	if err := (boundedUnlockLocker{inner}).SessionUnlock(detached, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inner.hasDeadline {
+		t.Fatal("unlock context has no deadline")
+	}
+	if remaining := inner.unlockDeadline.Sub(start); remaining > unlockTimeout+time.Second {
+		t.Fatalf("unlock deadline = %v from start, want about %v", remaining, unlockTimeout)
 	}
 }

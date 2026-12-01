@@ -82,8 +82,9 @@ Learnd embeds the SQL migrations in its binary and applies any pending ones at s
 
 
 Startup allows 10 seconds to connect, then 60 seconds total for migrations,
-including advisory-lock waiting. The lock is polled once per second for at most
-30 seconds; releasing it is retried once per second, up to 5 times. Configure
+including advisory-lock waiting. The lock is polled once per second, up to 30 times
+(about 30 seconds when queries respond promptly); releasing it is retried once
+per second, up to 5 times, and cleanup is capped at 5 seconds. Configure
 the deployment healthcheck `start_period` to at least **90 seconds** in both
 Dined and Learnd before deploying these limits. SIGTERM or SIGINT cancels startup;
 a canceled or timed-out migration exits non-zero and logs the reason without

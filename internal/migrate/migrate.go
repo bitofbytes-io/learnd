@@ -32,7 +32,8 @@ func apply(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Log
 // allowing regression tests to exercise lock exhaustion with a short budget.
 func applyWithLockRetries(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger, lockPolls uint64) (retErr error) {
 	// One deadline includes connection acquisition, lock waiting, SQL, and the
-	// final version check. Unlock retries are the only cleanup allowance.
+	// final version check. Goose detaches unlock from this deadline, so
+	// boundedUnlockLocker gives cleanup its own short one.
 	ctx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
 	defer func() {
@@ -53,7 +54,7 @@ func applyWithLockRetries(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, l
 	defer func() { _ = db.Close() }()
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
-		goose.WithSessionLocker(locker),
+		goose.WithSessionLocker(boundedUnlockLocker{locker}),
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {
