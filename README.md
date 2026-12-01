@@ -153,7 +153,7 @@ make test
 
 `make test` runs every package under the Go race detector (`go test -race ./...`), which requires cgo and a C compiler (`gcc`). CI uses the same target.
 
-`make templ` runs the exact Templ version from `go.mod`. Commit its generated `*_templ.go` files with source changes; `make check-templ` rejects tracked changes and untracked generated files after regeneration. CI runs both before testing. `make lint` checks formatting of handwritten Go and runs the pinned golangci-lint version from the Makefile with errcheck, staticcheck, govet, ineffassign, and gosec.
+`make templ` runs the exact Templ version from `go.mod`. Commit its generated `*_templ.go` files with source changes; `make check-templ` rejects tracked changes and untracked generated files after regeneration. CI runs both before testing. `make lint` checks formatting of every handwritten Go file, including files excluded from the current OS or build tags, and runs the pinned golangci-lint version from the Makefile with errcheck, staticcheck, govet, ineffassign, and gosec.
 
 `make vuln` runs the govulncheck version pinned in the Makefile (`GOVULNCHECK_VERSION`, tracked by Renovate) against `./...` and fails when a known vulnerability is reachable from the code. It needs network access to fetch the tool and the vulnerability database, but no API keys. CI runs it on every pull request and push to `main`.
 
