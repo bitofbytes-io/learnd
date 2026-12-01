@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -329,12 +330,18 @@ func TestGeminiSummarizeTransportErrorOmitsAPIKey(t *testing.T) {
 	}
 	srv.Close() // connection refused from here on
 
+	// Keep retries from masking the connection error with the context deadline.
+	attempts := int32(1)
+	g.config.HTTPOptions = &genai.HTTPOptions{
+		RetryOptions: &genai.HTTPRetryOptions{Attempts: &attempts},
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	_, err = g.Summarize(ctx, testInput())
-	if err == nil {
-		t.Fatal("expected a transport error")
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatalf("error = %v, want it to wrap a connection refusal", err)
 	}
 	if strings.Contains(err.Error(), testAPIKey) {
 		t.Errorf("error leaks the API key: %v", err)
