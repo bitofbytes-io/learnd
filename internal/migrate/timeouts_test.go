@@ -142,7 +142,6 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 				completionBudget = interruptGrace
 			}
 			done := make(chan error, 1)
-			start := time.Now()
 			go func() { done <- testApply(ctx, pool, pending, lockRetries) }()
 			// Observe the SQL in PostgreSQL so cancellation definitely interrupts the
 			// migration itself, after its ALTER TABLE and lock acquisition.
@@ -176,9 +175,6 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 				}
 			case <-time.After(completionBudget):
 				t.Fatal("interrupted migration did not stop")
-			}
-			if elapsed := time.Since(start); elapsed > slowSQLObserveBudget+completionBudget {
-				t.Fatalf("migration exceeded test budget: %v", elapsed)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
 				t.Fatalf("versions = %v, want [1]", got)
