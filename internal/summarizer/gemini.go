@@ -27,19 +27,20 @@ type GeminiSummarizer struct {
 
 // NewGeminiSummarizerWithModel creates a new Gemini summarizer using the given model.
 func NewGeminiSummarizerWithModel(ctx context.Context, apiKey, modelName string) (*GeminiSummarizer, error) {
-	return newGeminiSummarizer(ctx, apiKey, modelName, "")
+	return newGeminiSummarizer(ctx, apiKey, modelName, "", nil)
 }
 
-// newGeminiSummarizer builds the summarizer; a non-empty baseURL lets tests
-// point the client at a local server. The client sends the API key in the
-// x-goog-api-key header, so it never appears in URLs or transport errors.
-func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string) (*GeminiSummarizer, error) {
+// newGeminiSummarizer builds the summarizer. Tests can override the base URL
+// and HTTP client. The x-goog-api-key header keeps the API key out of URLs
+// and transport errors.
+func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string, httpClient *http.Client) (*GeminiSummarizer, error) {
 	// Only 503 is retried, with the SDK's backoff; the caller's context bounds
 	// the total wait.
 	attempts := int32(geminiRetryAttempts)
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:  apiKey,
-		Backend: genai.BackendGeminiAPI,
+		APIKey:     apiKey,
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: httpClient,
 		HTTPOptions: genai.HTTPOptions{
 			BaseURL:    baseURL,
 			APIVersion: geminiAPIVersion,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,7 +26,7 @@ func newTestSummarizer(t *testing.T, handler http.HandlerFunc) *GeminiSummarizer
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", srv.URL)
+	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", srv.URL, nil)
 	if err != nil {
 		t.Fatalf("newGeminiSummarizer: %v", err)
 	}
@@ -323,12 +324,17 @@ func TestGeminiSummarizeRequest(t *testing.T) {
 }
 
 func TestGeminiSummarizeTransportErrorOmitsAPIKey(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", srv.URL)
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return nil, syscall.ECONNREFUSED
+			},
+		},
+	}
+	g, err := newGeminiSummarizer(context.Background(), testAPIKey, "test-model", "http://gemini.invalid", client)
 	if err != nil {
 		t.Fatalf("newGeminiSummarizer: %v", err)
 	}
-	srv.Close() // connection refused from here on
 
 	// Keep retries from masking the connection error with the context deadline.
 	attempts := int32(1)
