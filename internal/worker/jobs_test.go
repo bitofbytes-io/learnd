@@ -18,13 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// seedSummaryCache inserts a cache row, mirroring the upsert CompleteSummary runs.
 func seedSummaryCache(t *testing.T, pool *pgxpool.Pool, cache *model.SummaryCache) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(), `INSERT INTO summary_cache (url_hash, canonical_url, summary_text, provider, model, version)
- VALUES ($1, $2, $3, $4, $5, $6)
- ON CONFLICT (url_hash) DO UPDATE SET summary_text = EXCLUDED.summary_text, provider = EXCLUDED.provider,
- model = EXCLUDED.model, version = EXCLUDED.version, created_at = NOW()`,
+ VALUES ($1, $2, $3, $4, $5, $6)`,
 		cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
 	if err != nil {
 		t.Fatal(err)
