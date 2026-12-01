@@ -25,15 +25,16 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
 }
 
 func apply(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger) error {
-	return applyWithTimeouts(ctx, pool, fsys, logger, startupTimeouts)
+	return applyWithLockRetries(ctx, pool, fsys, logger, lockRetries)
 }
 
-// applyWithTimeouts shares one startup deadline across all Goose work while
-// allowing regression tests to exercise expiry with short, isolated budgets.
-func applyWithTimeouts(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger, timeouts migrationTimeouts) (retErr error) {
+// applyWithLockRetries shares one startup deadline across all Goose work while
+// allowing regression tests to exercise lock exhaustion with a short budget.
+func applyWithLockRetries(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger, lockPolls uint64) (retErr error) {
 	// One deadline includes connection acquisition, lock waiting, SQL, and the
-	// final version check. Cleanup has a separate, bounded allowance.
-	ctx, cancel := context.WithTimeout(ctx, timeouts.total)
+	// final version check. Goose detaches unlock from this deadline, so
+	// boundedUnlockLocker gives cleanup its own short one.
+	ctx, cancel := context.WithTimeout(ctx, startupTimeout)
 	defer cancel()
 	defer func() {
 		if err := ctx.Err(); err != nil {
@@ -42,19 +43,18 @@ func applyWithTimeouts(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logg
 		}
 	}()
 	locker, err := lock.NewPostgresSessionLocker(
-		lock.WithLockTimeout(1, retryCount(timeouts.lock)),
-		lock.WithUnlockTimeout(1, retryCount(timeouts.unlock)),
+		lock.WithLockTimeout(1, lockPolls),
+		lock.WithUnlockTimeout(1, unlockRetries),
 	)
 	if err != nil {
 		return fmt.Errorf("migrate: create session locker: %w", err)
 	}
-	boundedLocker := deadlineLocker{locker: locker, timeouts: timeouts}
 
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = db.Close() }()
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
-		goose.WithSessionLocker(boundedLocker),
+		goose.WithSessionLocker(boundedUnlockLocker{locker}),
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -13,8 +14,8 @@ import (
 	"github.com/pressly/goose/v3/lock"
 )
 
-func testApply(ctx context.Context, pool *pgxpool.Pool, fsys fstest.MapFS, timeouts migrationTimeouts) error {
-	return applyWithTimeouts(ctx, pool, fsys, discard, timeouts)
+func testApply(ctx context.Context, pool *pgxpool.Pool, fsys fstest.MapFS, lockPolls uint64) error {
+	return applyWithLockRetries(ctx, pool, fsys, discard, lockPolls)
 }
 
 func holdMigrationLock(t *testing.T, pool *pgxpool.Pool) func() {
@@ -52,15 +53,20 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			pool := testdb.NewEmpty(t)
 			release := holdMigrationLock(t, pool)
-			timeouts := migrationTimeouts{total: 3 * time.Second, lock: 3 * time.Second, unlock: time.Second}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			wantErr := context.DeadlineExceeded
+			lockPolls := lockRetries
+			var wantErr error
+			var wantMsg string
 			switch mode {
 			case "lock deadline":
-				timeouts.lock = 150 * time.Millisecond
+				// Goose gives up after the configured polls, without a context error.
+				lockPolls = 1
+				wantMsg = "failed to acquire lock"
 			case "total deadline":
-				timeouts.total = 150 * time.Millisecond
+				wantErr = context.DeadlineExceeded
+				ctx, cancel = context.WithTimeout(ctx, 150*time.Millisecond)
+				defer cancel()
 			case "caller cancellation":
 				wantErr = context.Canceled
 				timer := time.AfterFunc(150*time.Millisecond, cancel)
@@ -68,11 +74,14 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			}
 			fsys := fstest.MapFS{"001_probe.sql": {Data: []byte("-- +goose Up\nCREATE TABLE deadline_probe (id INT);\n")}}
 			start := time.Now()
-			err := testApply(ctx, pool, fsys, timeouts)
-			if !errors.Is(err, wantErr) {
+			err := testApply(ctx, pool, fsys, lockPolls)
+			if err == nil || (wantErr != nil && !errors.Is(err, wantErr)) {
 				t.Fatalf("apply error = %v, want %v", err, wantErr)
 			}
-			if elapsed := time.Since(start); elapsed > 2*time.Second {
+			if wantMsg != "" && !strings.Contains(err.Error(), wantMsg) {
+				t.Fatalf("apply error = %v, want lock acquisition failure %q", err, wantMsg)
+			}
+			if elapsed := time.Since(start); elapsed > 3*time.Second {
 				t.Fatalf("lock wait exceeded test budget: %v", elapsed)
 			}
 			var versionTable *string
@@ -92,7 +101,7 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 				t.Fatal("lock waiter executed migration DDL")
 			}
 			release()
-			if err := testApply(context.Background(), pool, fsys, startupTimeouts); err != nil {
+			if err := testApply(context.Background(), pool, fsys, lockRetries); err != nil {
 				t.Fatalf("retry after releasing lock: %v", err)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
@@ -107,24 +116,24 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			pool := testdb.NewEmpty(t)
 			first := fstest.MapFS{"001_probe.sql": {Data: []byte("-- +goose Up\nCREATE TABLE deadline_probe (id INT);\n")}}
-			if err := testApply(context.Background(), pool, first, startupTimeouts); err != nil {
+			if err := testApply(context.Background(), pool, first, lockRetries); err != nil {
 				t.Fatal(err)
 			}
 			pending := fstest.MapFS{
 				"001_probe.sql": first["001_probe.sql"],
 				"002_slow.sql":  {Data: []byte("-- +goose Up\nALTER TABLE deadline_probe ADD COLUMN note TEXT;\nSELECT pg_sleep(10) /* migration_cancel_probe */;\n")},
 			}
-			timeouts := migrationTimeouts{total: 500 * time.Millisecond, lock: time.Second, unlock: time.Second}
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			wantErr := context.DeadlineExceeded
 			if mode == "caller cancellation" {
-				timeouts.total = 5 * time.Second
+				ctx, cancel = context.WithCancel(context.Background())
+				defer cancel()
 				wantErr = context.Canceled
 			}
 			done := make(chan error, 1)
 			start := time.Now()
-			go func() { done <- testApply(ctx, pool, pending, timeouts) }()
+			go func() { done <- testApply(ctx, pool, pending, lockRetries) }()
 			// Observe the SQL in PostgreSQL so cancellation definitely interrupts the
 			// migration itself, after its ALTER TABLE and lock acquisition.
 			waitCtx, stopWait := context.WithTimeout(context.Background(), 3*time.Second)
@@ -158,7 +167,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("interrupted migration did not stop")
 			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
+			if elapsed := time.Since(start); elapsed > 6*time.Second {
 				t.Fatalf("migration exceeded test budget: %v", elapsed)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
@@ -180,45 +189,13 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			defer retryPool.Close()
 			retryCtx, stopRetry := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stopRetry()
-			if err := testApply(retryCtx, retryPool, pending, startupTimeouts); err != nil {
+			if err := testApply(retryCtx, retryPool, pending, lockRetries); err != nil {
 				t.Fatalf("retry after interruption: %v", err)
 			}
 			if got := appliedVersions(t, pool); len(got) != 2 || got[1] != 2 {
 				t.Fatalf("retry versions = %v, want [1 2]", got)
 			}
 		})
-	}
-}
-
-type waitingLocker struct{ unlockStarted chan bool }
-
-func (l waitingLocker) SessionLock(ctx context.Context, _ *sql.Conn) error {
-	<-ctx.Done()
-	return ctx.Err()
-}
-func (l waitingLocker) SessionUnlock(ctx context.Context, _ *sql.Conn) error {
-	l.unlockStarted <- ctx.Err() == nil
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func TestLockerBoundsDetachedCleanup(t *testing.T) {
-	started := make(chan bool, 1)
-	locker := deadlineLocker{locker: waitingLocker{unlockStarted: started}, timeouts: migrationTimeouts{lock: 20 * time.Millisecond, unlock: 20 * time.Millisecond}}
-	if err := locker.SessionLock(context.Background(), nil); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("lock: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	start := time.Now()
-	if err := locker.SessionUnlock(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("unlock: %v", err)
-	}
-	if !<-started {
-		t.Fatal("cleanup inherited caller cancellation")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("cleanup exceeded budget: %v", elapsed)
 	}
 }
 
@@ -248,25 +225,30 @@ func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	}
 }
 
-func TestRetryCountFollowsTimeoutBudget(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		budget time.Duration
-		want   uint64
-	}{
-		{"disabled", 0, 1},
-		{"expired", -time.Second, 1},
-		{"subsecond test budget", 150 * time.Millisecond, 1},
-		{"one interval", time.Second, 1},
-		{"fractional interval", 1100 * time.Millisecond, 2},
-		{"startup lock", startupTimeouts.lock, 30},
-		{"startup cleanup", startupTimeouts.unlock, 5},
-		{"larger future budget", 45 * time.Second, 45},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := retryCount(tc.budget); got != tc.want {
-				t.Fatalf("retryCount(%v) = %d, want %d", tc.budget, got, tc.want)
-			}
-		})
+type recordingLocker struct {
+	unlockDeadline time.Time
+	hasDeadline    bool
+}
+
+func (*recordingLocker) SessionLock(context.Context, *sql.Conn) error { return nil }
+
+func (l *recordingLocker) SessionUnlock(ctx context.Context, _ *sql.Conn) error {
+	l.unlockDeadline, l.hasDeadline = ctx.Deadline()
+	return nil
+}
+
+func TestBoundedUnlockLockerAddsDeadlineToDetachedContext(t *testing.T) {
+	inner := &recordingLocker{}
+	// Goose passes a context detached from the startup deadline.
+	detached := context.WithoutCancel(context.Background())
+	start := time.Now()
+	if err := (boundedUnlockLocker{inner}).SessionUnlock(detached, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inner.hasDeadline {
+		t.Fatal("unlock context has no deadline")
+	}
+	if remaining := inner.unlockDeadline.Sub(start); remaining > unlockTimeout+time.Second {
+		t.Fatalf("unlock deadline = %v from start, want about %v", remaining, unlockTimeout)
 	}
 }
