@@ -4,33 +4,33 @@ package testdb
 import (
 	"context"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
+	"github.com/drywaters/learnd/migrations"
 )
 
+// New returns a pool whose search_path is a fresh schema built by applying the
+// embedded migrations with goose, as production does. It cannot use
+// internal/migrate because that package's tests import testdb.
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := NewEmpty(t)
-	ctx := context.Background()
-	_, filename, _, _ := runtime.Caller(0)
-	files, err := filepath.Glob(filepath.Join(filepath.Dir(filename), "../../migrations/*.sql"))
-	if err != nil || len(files) == 0 {
+	db := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files,
+		goose.WithDisableGlobalRegistry(true),
+	)
+	if err != nil {
 		t.Fatalf("migrations: %v", err)
 	}
-	for _, file := range files {
-		content, err := os.ReadFile(file) // #nosec G304 -- glob is rooted in this test helper’s repository migrations directory.
-		if err != nil {
-			t.Fatal(err)
-		}
-		up := strings.SplitN(string(content), "-- +goose Down", 2)[0]
-		if _, err := pool.Exec(ctx, up); err != nil {
-			t.Fatalf("%s: %v", filepath.Base(file), err)
-		}
+	if _, err := provider.Up(context.Background()); err != nil {
+		t.Fatalf("migrations: %v", err)
 	}
 	return pool
 }
