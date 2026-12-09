@@ -23,7 +23,6 @@ RUN apk add --no-cache ca-certificates
 
 COPY --from=builder /out/learnd ./learnd
 COPY --from=builder /src/static ./static
-COPY migrations ./migrations
 
 RUN addgroup -S learnd \
     && adduser -S -G learnd learnd \
