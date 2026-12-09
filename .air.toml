@@ -2,8 +2,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  # Run templ generate and tailwind before building
-  pre_cmd = ["templ generate", "npx tailwindcss -i ./tailwind/styles.css -o ./static/styles.css"]
+  # Use the same pinned templ and Tailwind tooling as CI (no Node/npx needed)
+  pre_cmd = ["make templ tail-prod"]
   cmd = "go build -o ./tmp/main ./cmd/learnd"
   entrypoint = ["./tmp/main"]
   delay = 500
