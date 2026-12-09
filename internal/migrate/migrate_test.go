@@ -112,16 +112,18 @@ func TestDropSettingsMigrationRoundTrip(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	ctx := context.Background()
 
-	if err := Apply(ctx, pool, discard); err != nil {
+	// Stop at 010 so later migrations do not change which version Down rolls back.
+	upTo010 := migrationFS(t, func(name string) bool { return name <= "010_drop_settings.sql" }, nil)
+	if err := apply(ctx, pool, upTo010, discard); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if tableExists(t, pool, "settings") {
-		t.Fatal("settings table still exists after applying all migrations")
+		t.Fatal("settings table still exists after applying through 010")
 	}
 
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = db.Close() }()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files, goose.WithDisableGlobalRegistry(true))
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, upTo010, goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		t.Fatal(err)
 	}
