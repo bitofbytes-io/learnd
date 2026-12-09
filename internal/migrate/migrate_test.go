@@ -11,6 +11,8 @@ import (
 	"testing/fstest"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/drywaters/learnd/internal/testdb"
 	"github.com/drywaters/learnd/migrations"
@@ -94,6 +96,58 @@ func TestApplyFreshDatabaseThenNoop(t *testing.T) {
 	}
 	if got := appliedVersions(t, pool); len(got) != want {
 		t.Fatalf("second apply recorded versions again: %v", got)
+	}
+}
+
+func tableExists(t *testing.T, pool *pgxpool.Pool, name string) bool {
+	t.Helper()
+	var exists bool
+	if err := pool.QueryRow(context.Background(), `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	return exists
+}
+
+func TestDropSettingsMigrationRoundTrip(t *testing.T) {
+	pool := testdb.NewEmpty(t)
+	ctx := context.Background()
+
+	// Stop at 010 so later migrations do not change which version Down rolls back.
+	upTo010 := migrationFS(t, func(name string) bool { return name <= "010_drop_settings.sql" }, nil)
+	if err := apply(ctx, pool, upTo010, discard); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if tableExists(t, pool, "settings") {
+		t.Fatal("settings table still exists after applying through 010")
+	}
+
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, upTo010, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Down recreates the table so earlier versions see the schema they expect.
+	down, err := provider.Down(ctx)
+	if err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if down.Source.Version != 10 {
+		t.Fatalf("rolled back version %d, want 10", down.Source.Version)
+	}
+	if !tableExists(t, pool, "settings") {
+		t.Fatal("settings table missing after rolling back 010")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('k', 'v')`); err != nil {
+		t.Fatalf("recreated settings schema: %v", err)
+	}
+
+	if _, err := provider.UpByOne(ctx); err != nil {
+		t.Fatalf("re-apply 010: %v", err)
+	}
+	if tableExists(t, pool, "settings") {
+		t.Fatal("settings table still exists after re-applying 010")
 	}
 }
 
