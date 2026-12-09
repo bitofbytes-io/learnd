@@ -54,10 +54,6 @@
 		font-family: var(--font-display);
 	}
 
-	.font-mono {
-		font-family: var(--font-mono);
-	}
-
 	/* Input fields */
 	.input-field {
 		background: white;
@@ -255,12 +251,6 @@
 		border: 1px solid var(--color-warm-gray);
 		border-radius: 12px;
 		box-shadow: var(--shadow-sm);
-	}
-
-	/* Divider */
-	.divider {
-		height: 1px;
-		background: linear-gradient(90deg, transparent, var(--color-warm-gray), transparent);
 	}
 
 	/* Entry row */
