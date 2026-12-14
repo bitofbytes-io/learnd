@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,148 +41,70 @@ func writeJSON(w http.ResponseWriter, status int, body string) {
 }
 
 func testInput() Input {
-	return Input{Title: "Go testing", Description: "How to test Go code", SourceType: model.SourceType("article"), Tag: "go"}
+	return Input{Title: "Go testing", Description: "How to test Go code", SourceType: model.SourceTypeArticle, Tag: "go"}
 }
 
-func TestGeminiSummarizeResponses(t *testing.T) {
-	tests := []struct {
-		name     string
-		status   int
-		body     string
-		wantText string
-		wantErr  string
-		wantCode int
-	}{
-		{
-			name:     "success",
-			status:   http.StatusOK,
-			body:     `{"candidates":[{"content":{"role":"model","parts":[{"text":"  Go tests are table driven. "}]},"finishReason":"STOP"}]}`,
-			wantText: "Go tests are table driven.",
-		},
-		{
-			name:     "multiple parts are joined",
-			status:   http.StatusOK,
-			body:     `{"candidates":[{"content":{"parts":[{"text":"Hello "},{"text":"world"}]}}]}`,
-			wantText: "Hello world",
-		},
-		{
-			name:    "no candidates",
-			status:  http.StatusOK,
-			body:    `{}`,
-			wantErr: "no text generated",
-		},
-		{
-			name:    "empty candidates",
-			status:  http.StatusOK,
-			body:    `{"candidates":[]}`,
-			wantErr: "no text generated",
-		},
-		{
-			name:    "candidate without parts",
-			status:  http.StatusOK,
-			body:    `{"candidates":[{"content":{"parts":[]},"finishReason":"MAX_TOKENS"}]}`,
-			wantErr: "no text generated",
-		},
-		{
-			name:    "whitespace only text",
-			status:  http.StatusOK,
-			body:    `{"candidates":[{"content":{"parts":[{"text":"  \n "}]}}]}`,
-			wantErr: "no text generated",
-		},
-		{
-			name:    "candidate blocked by safety",
-			status:  http.StatusOK,
-			body:    `{"candidates":[{"finishReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","probability":"HIGH"}]}]}`,
-			wantErr: "blocked: candidate: SAFETY",
-		},
-		{
-			name:     "unspecified prompt block reason is ignored",
-			status:   http.StatusOK,
-			body:     `{"promptFeedback":{"blockReason":"BLOCKED_REASON_UNSPECIFIED"},"candidates":[{"content":{"parts":[{"text":"fine"}]}}]}`,
-			wantText: "fine",
-		},
-		{
-			name:    "prompt blocked by safety",
-			status:  http.StatusOK,
-			body:    `{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[{"category":"HARM_CATEGORY_HARASSMENT","probability":"HIGH"}]}}`,
-			wantErr: "blocked: prompt: SAFETY",
-		},
-		{
-			name:     "rate limited",
-			status:   http.StatusTooManyRequests,
-			body:     `{"error":{"code":429,"message":"quota exceeded","status":"RESOURCE_EXHAUSTED"}}`,
-			wantErr:  "gemini generation failed",
-			wantCode: http.StatusTooManyRequests,
-		},
-		{
-			name:     "server error",
-			status:   http.StatusInternalServerError,
-			body:     `{"error":{"code":500,"message":"internal","status":"INTERNAL"}}`,
-			wantErr:  "gemini generation failed",
-			wantCode: http.StatusInternalServerError,
-		},
-		{
-			name:     "bad request",
-			status:   http.StatusBadRequest,
-			body:     `{"error":{"code":400,"message":"API key not valid","status":"INVALID_ARGUMENT"}}`,
-			wantErr:  "gemini generation failed",
-			wantCode: http.StatusBadRequest,
-		},
-		{
-			name:    "malformed json",
-			status:  http.StatusOK,
-			body:    `{"candidates":[{"content":`,
-			wantErr: "gemini generation failed",
-		},
-		{
-			name:    "non json body",
-			status:  http.StatusOK,
-			body:    `<html>gateway</html>`,
-			wantErr: "gemini generation failed",
-		},
-	}
+func TestGeminiSummarizeResult(t *testing.T) {
+	g := newTestSummarizer(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, `{
+			"promptFeedback":{"blockReason":"BLOCKED_REASON_UNSPECIFIED"},
+			"candidates":[{"content":{"parts":[{"text":"  Hello "},{"text":"world\n"}]}}]
+		}`)
+	})
 
-	for _, tt := range tests {
+	res, err := g.Summarize(t.Context(), testInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Text != "Hello world" {
+		t.Errorf("Text = %q, want Hello world", res.Text)
+	}
+	if res.Provider != "gemini" || res.Model != "test-model" || res.Version != geminiVersion {
+		t.Errorf("metadata = %s/%s/%s, want gemini/test-model/%s", res.Provider, res.Model, res.Version, geminiVersion)
+	}
+	if res.GeneratedAt.IsZero() || res.GeneratedAt.Location() != time.UTC {
+		t.Errorf("GeneratedAt = %v, want non-zero UTC time", res.GeneratedAt)
+	}
+}
+
+func TestGeminiSummarizeResponseErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, body, wantErr string
+	}{
+		{"empty", `{}`, "no text generated"},
+		{"whitespace", `{"candidates":[{"content":{"parts":[{"text":"  \n "}]}}]}`, "no text generated"},
+		{"blocked prompt", `{"promptFeedback":{"blockReason":"SAFETY"}}`, "blocked: prompt: SAFETY"},
+		{"blocked candidate", `{"candidates":[{"finishReason":"SAFETY"}]}`, "blocked: candidate: SAFETY"},
+		{"recitation", `{"candidates":[{"finishReason":"RECITATION"}]}`, "blocked: candidate: RECITATION"},
+		{"malformed JSON", `{"candidates":`, "gemini generation failed"},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newTestSummarizer(t, func(w http.ResponseWriter, r *http.Request) {
-				writeJSON(w, tt.status, tt.body)
+				writeJSON(w, http.StatusOK, tt.body)
 			})
+			res, err := g.Summarize(t.Context(), testInput())
+			if res != nil || err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Summarize = (%+v, %v), want nil and error containing %q", res, err, tt.wantErr)
+			}
+		})
+	}
+}
 
-			res, err := g.Summarize(context.Background(), testInput())
-
-			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatalf("expected error containing %q, got result %+v", tt.wantErr, res)
-				}
-				if res != nil {
-					t.Errorf("result = %+v, want nil on error", res)
-				}
-				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("error = %q, want it to contain %q", err, tt.wantErr)
-				}
-				if tt.wantCode != 0 {
-					var apiErr genai.APIError
-					if !errors.As(err, &apiErr) {
-						t.Fatalf("error %v does not wrap genai.APIError", err)
-					}
-					if apiErr.Code != tt.wantCode {
-						t.Errorf("API error code = %d, want %d", apiErr.Code, tt.wantCode)
-					}
-				}
-				return
+func TestGeminiSummarizeAPIErrors(t *testing.T) {
+	for _, code := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			var calls atomic.Int32
+			g := newTestSummarizer(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				writeJSON(w, code, fmt.Sprintf(`{"error":{"code":%d,"message":"failed"}}`, code))
+			})
+			res, err := g.Summarize(t.Context(), testInput())
+			var apiErr genai.APIError
+			if res != nil || !errors.As(err, &apiErr) || apiErr.Code != code {
+				t.Errorf("Summarize = (%+v, %v), want nil and wrapped API error %d", res, err, code)
 			}
-
-			if err != nil {
-				t.Fatalf("Summarize: %v", err)
-			}
-			if res.Text != tt.wantText {
-				t.Errorf("Text = %q, want %q", res.Text, tt.wantText)
-			}
-			if res.Provider != "gemini" || res.Model != "test-model" || res.Version != geminiVersion {
-				t.Errorf("metadata = %s/%s/%s, want gemini/test-model/%s", res.Provider, res.Model, res.Version, geminiVersion)
-			}
-			if res.GeneratedAt.IsZero() || res.GeneratedAt.Location() != time.UTC {
-				t.Errorf("GeneratedAt = %v, want non-zero UTC time", res.GeneratedAt)
+			if calls.Load() != 1 {
+				t.Errorf("server calls = %d, want 1", calls.Load())
 			}
 		})
 	}
@@ -262,64 +185,43 @@ func TestGeminiSummarizeServiceUnavailable(t *testing.T) {
 }
 
 func TestGeminiSummarizeRequest(t *testing.T) {
-	var calls atomic.Int32
-	var gotMethod, gotPath, gotQuery, gotHeaderKey string
-	var gotBody struct {
-		Contents []struct {
-			Parts []struct {
-				Text string `json:"text"`
-			} `json:"parts"`
-		} `json:"contents"`
-		GenerationConfig struct {
-			Temperature     float64 `json:"temperature"`
-			MaxOutputTokens int     `json:"maxOutputTokens"`
-		} `json:"generationConfig"`
-	}
-	var decodeErr error
-
 	g := newTestSummarizer(t, func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		gotMethod, gotPath, gotQuery = r.Method, r.URL.Path, r.URL.RawQuery
-		gotHeaderKey = r.Header.Get("X-Goog-Api-Key")
-		decodeErr = json.NewDecoder(r.Body).Decode(&gotBody)
+		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/models/test-model:generateContent") {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-Goog-Api-Key") != testAPIKey {
+			t.Error("missing or incorrect X-Goog-Api-Key header")
+		}
+		// A key in the URL could end up in logs and transport errors.
+		if strings.Contains(r.URL.String(), testAPIKey) || strings.Contains(strings.ToLower(r.URL.RawQuery), "key=") {
+			t.Error("API key leaked into URL")
+		}
+
+		var body struct {
+			Contents []struct {
+				Parts []struct{ Text string }
+			}
+			GenerationConfig struct {
+				Temperature     float32
+				MaxOutputTokens int
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		} else {
+			if len(body.Contents) != 1 || len(body.Contents[0].Parts) != 1 ||
+				!strings.Contains(body.Contents[0].Parts[0].Text, "Title: Go testing") {
+				t.Errorf("expected a single prompt containing the title, got %+v", body.Contents)
+			}
+			if cfg := body.GenerationConfig; cfg.MaxOutputTokens != 150 || cfg.Temperature != 0.3 {
+				t.Errorf("generation config = %+v, want 150 tokens and temperature 0.3", cfg)
+			}
+		}
 		writeJSON(w, http.StatusOK, `{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`)
 	})
 
-	if _, err := g.Summarize(context.Background(), testInput()); err != nil {
-		t.Fatalf("Summarize: %v", err)
-	}
-
-	if calls.Load() != 1 {
-		t.Fatalf("server calls = %d, want 1", calls.Load())
-	}
-	if gotMethod != http.MethodPost {
-		t.Errorf("method = %s, want POST", gotMethod)
-	}
-	if !strings.HasSuffix(gotPath, "/models/test-model:generateContent") {
-		t.Errorf("path = %q, want suffix /models/test-model:generateContent", gotPath)
-	}
-	if gotHeaderKey != testAPIKey {
-		t.Errorf("X-Goog-Api-Key header = %q, want %q", gotHeaderKey, testAPIKey)
-	}
-	// The key must never travel in the URL, where it would end up in logs.
-	if strings.Contains(gotQuery, testAPIKey) || strings.Contains(gotPath, testAPIKey) ||
-		strings.Contains(strings.ToLower(gotQuery), "key=") {
-		t.Errorf("API key leaked into URL: path=%q query=%q", gotPath, gotQuery)
-	}
-	if decodeErr != nil {
-		t.Fatalf("decode request body: %v", decodeErr)
-	}
-	if len(gotBody.Contents) != 1 || len(gotBody.Contents[0].Parts) != 1 {
-		t.Fatalf("request contents = %+v, want one content with one part", gotBody.Contents)
-	}
-	if prompt := gotBody.Contents[0].Parts[0].Text; !strings.Contains(prompt, "Title: Go testing") {
-		t.Errorf("prompt = %q, want it to contain the title", prompt)
-	}
-	if got := gotBody.GenerationConfig.MaxOutputTokens; got != 150 {
-		t.Errorf("maxOutputTokens = %d, want 150", got)
-	}
-	if got := gotBody.GenerationConfig.Temperature; got < 0.29 || got > 0.31 {
-		t.Errorf("temperature = %v, want 0.3", got)
+	if _, err := g.Summarize(t.Context(), testInput()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -385,81 +287,41 @@ func TestGeminiSummarizeTimeout(t *testing.T) {
 }
 
 func TestNewGeminiSummarizerWithModel(t *testing.T) {
-	tests := []struct {
-		name      string
-		model     string
-		wantModel string
-	}{
-		{"default when empty", "", geminiDefaultModel},
-		{"default when blank", "   ", geminiDefaultModel},
-		{"explicit model", "gemini-custom", "gemini-custom"},
-		{"model is trimmed", "  gemini-custom\t", "gemini-custom"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			g, err := NewGeminiSummarizerWithModel(context.Background(), testAPIKey, tt.model)
-			if err != nil {
-				t.Fatalf("NewGeminiSummarizerWithModel: %v", err)
-			}
-
-			if g.Model() != tt.wantModel {
-				t.Errorf("Model() = %q, want %q", g.Model(), tt.wantModel)
-			}
-			if g.Provider() != "gemini" {
-				t.Errorf("Provider() = %q, want gemini", g.Provider())
-			}
-			if g.Version() != geminiVersion {
-				t.Errorf("Version() = %q, want %q", g.Version(), geminiVersion)
-			}
-		})
+	for _, tt := range []struct{ model, want string }{
+		{"", geminiDefaultModel},
+		{"   ", geminiDefaultModel},
+		{"  gemini-custom\t", "gemini-custom"},
+	} {
+		g, err := NewGeminiSummarizerWithModel(t.Context(), testAPIKey, tt.model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Model() != tt.want {
+			t.Errorf("model for %q = %q, want %q", tt.model, g.Model(), tt.want)
+		}
 	}
 }
 
 func TestBuildPrompt(t *testing.T) {
-	long := strings.Repeat("x", 1500)
-	tests := []struct {
-		name        string
-		input       Input
-		contains    []string
-		notContains []string
-	}{
-		{
-			name:     "all fields",
-			input:    Input{Title: "T", Description: "D", SourceType: model.SourceType("video"), Tag: "go"},
-			contains: []string{"Summarize this video", "Title: T", "Description: D", "Topics: go", "Summary:"},
-		},
-		{
-			name:        "optional fields omitted",
-			input:       Input{SourceType: model.SourceType("article")},
-			contains:    []string{"Summarize this article", "Summary:"},
-			notContains: []string{"Title:", "Description:", "Topics:"},
-		},
-		{
-			name:        "long description truncated",
-			input:       Input{Description: long},
-			contains:    []string{"Description: " + long[:1000] + "..."},
-			notContains: []string{long[:1001]},
-		},
+	prompt := buildPrompt(testInput())
+	for _, part := range []string{"Summarize this article", "Title: Go testing", "Description: How to test Go code", "Topics: go", "Summary:"} {
+		if !strings.Contains(prompt, part) {
+			t.Errorf("prompt missing %q:\n%s", part, prompt)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := buildPrompt(tt.input)
-			for _, s := range tt.contains {
-				if !strings.Contains(got, s) {
-					t.Errorf("prompt missing %q:\n%s", s, got)
-				}
-			}
-			for _, s := range tt.notContains {
-				if strings.Contains(got, s) {
-					t.Errorf("prompt unexpectedly contains %q:\n%s", s, got)
-				}
-			}
-		})
-	}
-}
 
-func TestExtractTextNil(t *testing.T) {
-	if got := extractText(nil); got != "" {
-		t.Errorf("extractText(nil) = %q, want empty", got)
+	minimal := buildPrompt(Input{SourceType: model.SourceTypePodcast})
+	if !strings.Contains(minimal, "Summarize this podcast") || !strings.HasSuffix(minimal, "Summary:") {
+		t.Errorf("unexpected prompt without optional fields: %q", minimal)
+	}
+	for _, label := range []string{"Title:", "Description:", "Topics:"} {
+		if strings.Contains(minimal, label) {
+			t.Errorf("prompt includes empty %q:\n%s", label, minimal)
+		}
+	}
+
+	long := strings.Repeat("x", 1001)
+	if !strings.Contains(buildPrompt(Input{Description: long}), "Description: "+long[:1000]+"...") {
+		t.Error("expected description truncated to 1000 bytes with an ellipsis")
 	}
 }

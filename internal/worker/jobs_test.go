@@ -35,9 +35,6 @@ type fakeSummarizer struct {
 func (s fakeSummarizer) Summarize(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
 	return s.call(ctx, input)
 }
-func (fakeSummarizer) Provider() string { return "fake" }
-func (fakeSummarizer) Model() string    { return "fake" }
-func (fakeSummarizer) Version() string  { return "1" }
 
 type fakeEnricher struct {
 	call func(context.Context, string) (*enricher.Result, error)

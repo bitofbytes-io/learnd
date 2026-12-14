@@ -72,9 +72,7 @@ func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string,
 	}, nil
 }
 
-func (g *GeminiSummarizer) Provider() string { return geminiProvider }
-func (g *GeminiSummarizer) Model() string    { return g.modelName }
-func (g *GeminiSummarizer) Version() string  { return geminiVersion }
+func (g *GeminiSummarizer) Model() string { return g.modelName }
 
 func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*Result, error) {
 	prompt := buildPrompt(input)
@@ -94,9 +92,9 @@ func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*Result,
 
 	return &Result{
 		Text:        text,
-		Provider:    g.Provider(),
+		Provider:    geminiProvider,
 		Model:       g.Model(),
-		Version:     g.Version(),
+		Version:     geminiVersion,
 		GeneratedAt: time.Now().UTC(),
 	}, nil
 }
