@@ -104,13 +104,9 @@ func parsePublicHTTPURL(raw string) (*url.URL, error) {
 	if netguard.IsLocalhost(host) {
 		return nil, fmt.Errorf("URL host is not allowed")
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if netguard.IsUnsafeIP(ip) {
-			return nil, fmt.Errorf("URL host is not allowed")
-		}
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
+	ip := net.ParseIP(host)
+	if ip != nil && netguard.IsUnsafeIP(ip) {
+		return nil, fmt.Errorf("URL host is not allowed")
 	}
 
 	port := parsed.Port()
@@ -119,6 +115,8 @@ func parsePublicHTTPURL(raw string) (*url.URL, error) {
 	}
 	if port != "" {
 		parsed.Host = net.JoinHostPort(host, port)
+	} else if ip != nil && strings.Contains(host, ":") {
+		parsed.Host = "[" + host + "]"
 	} else {
 		parsed.Host = host
 	}
