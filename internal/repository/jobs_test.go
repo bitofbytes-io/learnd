@@ -587,6 +587,30 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		}
 	})
 
+	t.Run("bulk retry requeues a failed summary after a notes-only edit", func(t *testing.T) {
+		pool := testdb.New(t)
+		repo := NewEntryRepository(pool)
+		id := seedFailed(t, pool, "ok", "failed")
+		if _, err := pool.Exec(ctx, `UPDATE entries SET summary_text = 'newer summary' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+
+		entry, err := repo.Update(ctx, id, &model.UpdateEntryInput{Notes: model.Some(&userText)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry == nil || entry.SummaryText == nil || *entry.SummaryText != "newer summary" {
+			t.Fatal("notes-only edit lost the newer summary")
+		}
+		if entry.SummaryStatus != model.StatusFailed || entry.SummaryError == nil || *entry.SummaryError != "boom" {
+			t.Fatal("notes-only edit lost the summary failure")
+		}
+		got, err := repo.RetryFailedJobs(ctx, true)
+		if err != nil || got.Summary != 1 {
+			t.Fatalf("retry after notes edit = %+v %v, want one summary requeued", got, err)
+		}
+	})
+
 	t.Run("bulk retry skips a summary edited after failure", func(t *testing.T) {
 		pool := testdb.New(t)
 		repo := NewEntryRepository(pool)
