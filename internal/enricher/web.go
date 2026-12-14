@@ -68,15 +68,19 @@ func (e *WebEnricher) Enrich(ctx context.Context, rawURL string) (*Result, error
 		return nil, fmt.Errorf("failed to parse HTML: %w", err)
 	}
 
+	return webResult(doc, parsedURL, resp.Request.URL), nil
+}
+
+func webResult(doc *html.Node, sourceURL, pageURL *url.URL) *Result {
 	result := &Result{
-		CanonicalURL: resp.Request.URL.String(), // Follow redirects
-		Domain:       parsedURL.Hostname(),
-		SourceType:   classifySourceType(parsedURL.Hostname(), ""),
+		CanonicalURL: pageURL.String(), // Follow redirects
+		Domain:       sourceURL.Hostname(),
 		Metadata:     make(map[string]interface{}),
 	}
 
-	// Extract metadata from HTML
-	extractMetadata(doc, resp.Request.URL, result)
+	extractMetadata(doc, pageURL, result)
+	ogType, _ := result.Metadata["og_type"].(string)
+	result.SourceType = classifySourceType(sourceURL, ogType)
 
 	if result.RuntimeSeconds == nil && shouldEstimateReadTime(result.SourceType) {
 		seconds, words := estimateReadingTimeSeconds(doc)
@@ -87,7 +91,7 @@ func (e *WebEnricher) Enrich(ctx context.Context, rawURL string) (*Result, error
 		}
 	}
 
-	return result, nil
+	return result
 }
 
 // extractMetadata walks the HTML tree and extracts title, description, etc.
@@ -292,15 +296,15 @@ func countWordsRecursive(n *html.Node, skip bool) int {
 	return total
 }
 
-// classifySourceType determines the content type based on domain and og:type
-func classifySourceType(domain, ogType string) model.SourceType {
-	domain = strings.ToLower(domain)
+// classifySourceType checks known platforms before falling back to og:type.
+func classifySourceType(sourceURL *url.URL, ogType string) model.SourceType {
+	domain := strings.ToLower(sourceURL.Hostname())
+	spotify := domain == "spotify.com" || strings.HasSuffix(domain, ".spotify.com")
 
-	// Check for known platforms
 	switch {
 	case strings.Contains(domain, "youtube.com") || strings.Contains(domain, "youtu.be"):
 		return model.SourceTypeYouTube
-	case strings.Contains(domain, "podcasts.apple.com") || strings.Contains(domain, "spotify.com/episode"):
+	case strings.Contains(domain, "podcasts.apple.com"), spotify && strings.HasPrefix(sourceURL.Path, "/episode/"):
 		return model.SourceTypePodcast
 	case strings.Contains(domain, "medium.com") || strings.Contains(domain, "dev.to") ||
 		strings.Contains(domain, "blog") || strings.Contains(domain, "substack.com"):
