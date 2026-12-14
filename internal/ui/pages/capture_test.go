@@ -27,7 +27,7 @@ func TestCapturePage(t *testing.T) {
 		entries      []ui.EntryView
 		pagination   ui.PaginationView
 		filter       ui.DashboardFilter
-		failed       ui.FailedJobsView
+		failed       int
 		tags         []string
 		totalEntries int
 		prefillURL   string
@@ -117,7 +117,7 @@ func TestCapturePage(t *testing.T) {
 		{
 			name:       "failed jobs banner",
 			pagination: one,
-			failed:     ui.FailedJobsView{Entries: 3, Enrichment: 2, Summary: 1},
+			failed:     3,
 			want: []string{
 				`role="status"`,
 				"3 entries failed to process",
@@ -133,7 +133,7 @@ func TestCapturePage(t *testing.T) {
 			name:         "failed filter",
 			filter:       ui.DashboardFilter{Failed: true},
 			pagination:   one,
-			failed:       ui.FailedJobsView{Entries: 1, Summary: 1},
+			failed:       1,
 			entries:      entries[:1],
 			totalEntries: 1,
 			want: []string{
@@ -177,7 +177,7 @@ func TestCapturePage(t *testing.T) {
 }
 
 func TestFailedJobsBannerSwapsOutOfBand(t *testing.T) {
-	failed := ui.FailedJobsView{Entries: 2}
+	failed := 2
 
 	inline := renderPage(t, FailedJobsBanner(ui.DashboardFilter{}, failed, false))
 	assertRendered(t, inline, []string{`<div id="failed-jobs-banner">`, "2 entries failed to process"}, []string{"hx-swap-oob"})
@@ -186,7 +186,7 @@ func TestFailedJobsBannerSwapsOutOfBand(t *testing.T) {
 	assertRendered(t, oob, []string{`id="failed-jobs-banner" hx-swap-oob="outerHTML"`, "2 entries failed to process"}, nil)
 
 	// The wrapper stays so polling can fill it in later, but it holds no card.
-	cleared := renderPage(t, FailedJobsBanner(ui.DashboardFilter{}, ui.FailedJobsView{}, true))
+	cleared := renderPage(t, FailedJobsBanner(ui.DashboardFilter{}, 0, true))
 	assertRendered(t, cleared, []string{`id="failed-jobs-banner" hx-swap-oob="outerHTML"`}, []string{"role=\"status\"", "Retry all failed"})
 	if strings.Contains(cleared, "<button") {
 		t.Fatalf("cleared banner holds controls: %s", cleared)

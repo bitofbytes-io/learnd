@@ -91,7 +91,7 @@ func TestBearerTokenCanCreateEntry(t *testing.T) {
 	if got := rec.Header().Get("X-Entry-Created"); got != "true" {
 		t.Fatalf("X-Entry-Created = %q, want %q", got, "true")
 	}
-	count, err := repo.Count(context.Background())
+	count, err := repo.CountFiltered(context.Background(), repository.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

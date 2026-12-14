@@ -78,12 +78,9 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(s.cfg.APIToken, s.cfg.SecureCookies))
 
-		// Capture handler
-		captureHandler := handler.NewCaptureHandler(s.entryRepo, s.summaryEnabled)
-		r.Get("/", captureHandler.CapturePage)
-
-		// Entry API
+		// Entries
 		entryHandler := handler.NewEntryHandler(s.entryRepo, s.summaryEnabled)
+		r.Get("/", entryHandler.CapturePage)
 		r.Post("/api/entries", entryHandler.Create)
 		r.Put("/api/entries/{id}", entryHandler.Update)
 		r.Delete("/api/entries/{id}", entryHandler.Delete)

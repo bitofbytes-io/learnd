@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/drywaters/learnd/internal/ui"
 	"github.com/google/uuid"
 )
 
@@ -67,14 +66,6 @@ func dashboardReturnTo(r *http.Request) string {
 		return current
 	}
 	return ""
-}
-
-func stampDashboardEntryViewFromRequest(r *http.Request, entryView *ui.EntryView) {
-	returnTo := dashboardReturnTo(r)
-	if returnTo == "" {
-		return
-	}
-	stampDashboardEditURL(entryView, returnTo)
 }
 
 func htmxCurrentPath(r *http.Request) string {

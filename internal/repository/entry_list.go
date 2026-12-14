@@ -116,16 +116,6 @@ func (r *EntryRepository) ListTags(ctx context.Context) ([]string, error) {
 	return tags, nil
 }
 
-// Count returns the total number of entries
-func (r *EntryRepository) Count(ctx context.Context) (int, error) {
-	var count int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM entries`).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("failed to count entries: %w", err)
-	}
-	return count, nil
-}
-
 // DuplicateEntry holds basic info about a duplicate match.
 type DuplicateEntry struct {
 	ID        uuid.UUID
@@ -156,16 +146,6 @@ func (r *EntryRepository) GetLatestByNormalizedURL(ctx context.Context, normaliz
 	}
 
 	return &entry, nil
-}
-
-// CountByNormalizedURL returns how many entries share the normalized URL.
-func (r *EntryRepository) CountByNormalizedURL(ctx context.Context, normalizedURL string) (int, error) {
-	var count int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM entries WHERE normalized_url = $1`, normalizedURL).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("failed to count duplicates: %w", err)
-	}
-	return count, nil
 }
 
 // GetDuplicateCountsByNormalizedURL returns counts for a list of normalized URLs.

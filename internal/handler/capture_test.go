@@ -27,7 +27,7 @@ func serveDashboard(t *testing.T, mock *mockEntryRepo, path string, headers map[
 		req.Header.Set(name, value)
 	}
 	rec := httptest.NewRecorder()
-	NewCaptureHandler(mock, false).CapturePage(rec, req)
+	NewEntryHandler(mock, false).CapturePage(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d: %s", path, rec.Code, rec.Body)
 	}
@@ -58,8 +58,8 @@ func TestCapturePageNavigation(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockEntryRepo{
-				count: 80, filteredCount: 25,
-				entries: []model.Entry{*createTestEntry(uuid.New())},
+				filteredCount: 25,
+				entries:       []model.Entry{*createTestEntry(uuid.New())},
 			}
 			rec := serveDashboard(t, mock, "/?page=2&q=go&tag=&type=", tt.headers)
 			if got := rec.Header().Get("HX-Push-Url"); got != tt.pushURL {
@@ -185,27 +185,20 @@ func TestCapturePageIgnoresInvalidFilters(t *testing.T) {
 }
 
 func TestCapturePageFailedFilter(t *testing.T) {
-	mock := &mockEntryRepo{
-		filteredCount: 3,
-		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
-			return repository.FailedJobs{Enrichment: 2, Summary: 2, Entries: 3}, nil
-		},
-	}
+	mock := &mockEntryRepo{filteredCount: 1, failedCount: 3}
 	rec := serveDashboard(t, mock, "/?status=failed&tag=go", nil)
 	if !mock.listCalls[0].Failed || !mock.countOpts.Failed {
 		t.Error("expected failed filter on List and CountFiltered")
 	}
-	if !strings.Contains(rec.Body.String(), "retry-failed") {
-		t.Error("missing retry action for failed jobs")
+	for _, want := range []string{"1 matching entry", "3 entries failed to process", "retry-failed"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }
 
 func TestCapturePageIgnoresFailedJobCountError(t *testing.T) {
-	mock := &mockEntryRepo{
-		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
-			return repository.FailedJobs{Entries: 1}, errors.New("database error")
-		},
-	}
+	mock := &mockEntryRepo{failedCount: 1, failedCountErr: errors.New("database error")}
 	rec := serveDashboard(t, mock, "/", nil)
 	if strings.Contains(rec.Body.String(), "retry-failed") {
 		t.Error("unexpected retry action after count error")

@@ -165,26 +165,10 @@ func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, 
 // all at once.
 const MaxBulkRetry = 50
 
-// FailedJobs counts failed jobs. Entries counts entries with either job failed,
-// so it is not the sum of the other two.
+// FailedJobs counts the jobs requeued by RetryFailedJobs.
 type FailedJobs struct {
 	Enrichment int
 	Summary    int
-	Entries    int
-}
-
-// CountFailedJobs reports how many entries are in a failed state.
-func (r *EntryRepository) CountFailedJobs(ctx context.Context) (FailedJobs, error) {
-	var counts FailedJobs
-	err := r.pool.QueryRow(ctx, `SELECT
- COUNT(*) FILTER (WHERE enrichment_status = 'failed'),
- COUNT(*) FILTER (WHERE summary_status = 'failed'),
- COUNT(*) FILTER (WHERE enrichment_status = 'failed' OR summary_status = 'failed')
- FROM entries`).Scan(&counts.Enrichment, &counts.Summary, &counts.Entries)
-	if err != nil {
-		return FailedJobs{}, fmt.Errorf("count failed jobs: %w", err)
-	}
-	return counts, nil
 }
 
 // RetryFailedJobs requeues up to MaxBulkRetry failed enrichments, oldest first,

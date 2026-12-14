@@ -348,9 +348,9 @@ func TestRetryFailedJobsRequeuesOnlyFailedRows(t *testing.T) {
 	if err != nil || again != (FailedJobs{}) {
 		t.Fatalf("second retry = %+v %v, want nothing requeued", again, err)
 	}
-	counts, err := repo.CountFailedJobs(ctx)
-	if err != nil || counts != (FailedJobs{}) {
-		t.Fatalf("CountFailedJobs after retry = %+v %v, want zero", counts, err)
+	count, err := repo.CountFiltered(ctx, ListOptions{Failed: true})
+	if err != nil || count != 0 {
+		t.Fatalf("failed entries after retry = %d %v, want zero", count, err)
 	}
 }
 
@@ -385,9 +385,9 @@ func TestRetryFailedJobsIsRateLimited(t *testing.T) {
 	if err != nil || got.Enrichment != MaxBulkRetry {
 		t.Fatalf("requeued %+v %v, want %d enrichments", got, err, MaxBulkRetry)
 	}
-	counts, err := repo.CountFailedJobs(ctx)
-	if err != nil || counts.Enrichment != 5 || counts.Entries != 5 {
-		t.Fatalf("remaining %+v %v, want 5 failed", counts, err)
+	count, err := repo.CountFiltered(ctx, ListOptions{Failed: true})
+	if err != nil || count != 5 {
+		t.Fatalf("remaining %d %v, want 5 failed", count, err)
 	}
 	// Requeued rows are ordinary pending jobs for the workers.
 	claim, err := repo.ClaimJob(ctx, EnrichmentJob)
@@ -427,6 +427,7 @@ func TestListOptionsFailedFilter(t *testing.T) {
 	want := map[uuid.UUID]bool{
 		seedFailed(t, pool, "failed", "pending"): true,
 		seedFailed(t, pool, "ok", "failed"):      true,
+		seedFailed(t, pool, "failed", "failed"):  true,
 	}
 	seedFailed(t, pool, "ok", "ok")
 	seedFailed(t, pool, "pending", "pending")
@@ -442,10 +443,6 @@ func TestListOptionsFailedFilter(t *testing.T) {
 	}
 	if count, err := repo.CountFiltered(ctx, ListOptions{Failed: true}); err != nil || count != len(want) {
 		t.Fatalf("CountFiltered(Failed) = %d %v, want %d", count, err, len(want))
-	}
-	counts, err := repo.CountFailedJobs(ctx)
-	if err != nil || counts != (FailedJobs{Enrichment: 1, Summary: 1, Entries: 2}) {
-		t.Fatalf("CountFailedJobs = %+v %v", counts, err)
 	}
 }
 

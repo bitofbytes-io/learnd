@@ -24,7 +24,6 @@ type mockEntryRepo struct {
 	getErr     error
 	updateErr  error
 	deleteErr  error
-	count      int
 	duplicates []model.Entry
 	requeued   repository.FailedJobs
 	retryErr   error
@@ -41,13 +40,14 @@ type mockEntryRepo struct {
 	includeSummaries    bool
 
 	// Dashboard tests also use this fake to inspect filters and pagination.
-	filteredCount     int
-	listCalls         []repository.ListOptions
-	countOpts         repository.ListOptions
-	listTagsCalled    bool
-	countFilteredFn   func(context.Context, repository.ListOptions) (int, error)
-	listTagsFn        func(context.Context) ([]string, error)
-	countFailedJobsFn func(context.Context) (repository.FailedJobs, error)
+	filteredCount   int
+	listCalls       []repository.ListOptions
+	countOpts       repository.ListOptions
+	listTagsCalled  bool
+	countFilteredFn func(context.Context, repository.ListOptions) (int, error)
+	listTagsFn      func(context.Context) ([]string, error)
+	failedCount     int
+	failedCountErr  error
 }
 
 func (m *mockEntryRepo) GetByID(_ context.Context, id uuid.UUID) (*model.Entry, error) {
@@ -75,11 +75,10 @@ func (m *mockEntryRepo) List(_ context.Context, opts repository.ListOptions) ([]
 	return m.entries, nil
 }
 
-func (m *mockEntryRepo) Count(context.Context) (int, error) {
-	return m.count, nil
-}
-
 func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error) {
+	if opts == (repository.ListOptions{Failed: true}) {
+		return m.failedCount, m.failedCountErr
+	}
 	m.countOpts = opts
 	if m.countFilteredFn != nil {
 		return m.countFilteredFn(ctx, opts)
@@ -99,13 +98,13 @@ func (m *mockEntryRepo) GetLatestByNormalizedURL(context.Context, string) (*repo
 	return nil, nil
 }
 
-func (m *mockEntryRepo) CountByNormalizedURL(context.Context, string) (int, error) {
-	m.duplicateCountCalls++
-	return max(1, len(m.duplicates)), nil
-}
-
 func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(context.Context, []string) (map[string]int, error) {
-	return nil, nil
+	m.duplicateCountCalls++
+	counts := make(map[string]int)
+	for _, entry := range m.duplicates {
+		counts[entry.NormalizedURL]++
+	}
+	return counts, nil
 }
 
 func (m *mockEntryRepo) ListByNormalizedURL(_ context.Context, normalizedURL string) ([]model.Entry, error) {
@@ -120,13 +119,6 @@ func (m *mockEntryRepo) ResetEnrichment(_ context.Context, id uuid.UUID) error {
 
 func (m *mockEntryRepo) ResetSummary(context.Context, uuid.UUID) error {
 	return nil
-}
-
-func (m *mockEntryRepo) CountFailedJobs(ctx context.Context) (repository.FailedJobs, error) {
-	if m.countFailedJobsFn != nil {
-		return m.countFailedJobsFn(ctx)
-	}
-	return repository.FailedJobs{}, nil
 }
 
 func (m *mockEntryRepo) RetryFailedJobs(_ context.Context, includeSummaries bool) (repository.FailedJobs, error) {
