@@ -14,19 +14,28 @@ func TestWebSourceType(t *testing.T) {
 	for _, tt := range []struct {
 		host, path, ogType string
 		want               model.SourceType
+		wantReadTime       bool
 	}{
-		{"open.spotify.com", "/episode/123", "article", model.SourceTypePodcast},
-		{"open.spotify.com", "/track/123", "music.song", model.SourceTypeOther},
-		{"example.org", "/post", "article", model.SourceTypeArticle},
-		{"example.org", "/watch", "video.other", model.SourceTypeYouTube},
+		{"open.spotify.com", "/episode/123", "article", model.SourceTypePodcast, false},
+		{"open.spotify.com", "/track/123", "music.song", model.SourceTypeOther, true},
+		{"example.org", "/post", "article", model.SourceTypeArticle, true},
+		{"example.org", "/watch", "video.other", model.SourceTypeYouTube, false},
 	} {
 		u := &url.URL{Scheme: "https", Host: tt.host, Path: tt.path}
-		doc, err := html.Parse(strings.NewReader(fmt.Sprintf(`<meta property="og:type" content=%q>`, tt.ogType)))
+		markup := fmt.Sprintf(`<meta property="og:type" content=%q><p>Sample text</p>`, tt.ogType)
+		doc, err := html.Parse(strings.NewReader(markup))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := webResult(doc, u, u).SourceType; got != tt.want {
-			t.Errorf("%s: SourceType = %q, want %q", u, got, tt.want)
+		got := webResult(doc, u, u)
+		if got.SourceType != tt.want {
+			t.Errorf("%s: SourceType = %q, want %q", u, got.SourceType, tt.want)
+		}
+		hasRuntime := got.RuntimeSeconds != nil
+		_, hasTime := got.Metadata["read_time_seconds"]
+		_, hasWords := got.Metadata["word_count"]
+		if hasRuntime != tt.wantReadTime || hasTime != tt.wantReadTime || hasWords != tt.wantReadTime {
+			t.Errorf("%s: want reading estimate = %t, got %+v", u, tt.wantReadTime, got)
 		}
 	}
 }
