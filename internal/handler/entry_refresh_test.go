@@ -14,11 +14,9 @@ import (
 )
 
 func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
-	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440020")
+	id := uuid.New()
 	mock := &mockEntryRepo{
-		getByIDFn: func(ctx context.Context, reqID uuid.UUID) (*model.Entry, error) {
-			return createTestEntry(id), nil // enriched as an article
-		},
+		entry: createTestEntry(id), // successfully enriched as an article
 		countFilteredFn: func(_ context.Context, opts repository.ListOptions) (int, error) {
 			if opts.ID == nil || *opts.ID != id {
 				t.Fatalf("CountFiltered() id = %v, want %s", opts.ID, id)
@@ -26,16 +24,20 @@ func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
 			if opts.Query != nil && *opts.Query == "broken" {
 				return 0, errors.New("database error")
 			}
-			if opts.SourceType != nil && *opts.SourceType != model.SourceTypeArticle {
+			if opts.Failed || (opts.SourceType != nil && *opts.SourceType != model.SourceTypeArticle) {
 				return 0, nil
 			}
 			return 1, nil
 		},
+		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
+			return repository.FailedJobs{Enrichment: 1, Entries: 1}, nil
+		},
 	}
-	router := setupTestHandler(mock)
+	router := setupTestHandler(mock, false)
 
 	for currentURL, wantRow := range map[string]bool{
 		"https://learnd.test/?type=other":           false,
+		"https://learnd.test/?status=failed":        false,
 		"https://learnd.test/?type=article":         true,
 		"https://learnd.test/?q=test":               true,
 		"https://learnd.test/?q=broken":             true, // a failed check keeps the row
@@ -45,77 +47,96 @@ func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/entries/"+id.String()+"/status", nil)
 		req.Header.Set("HX-Request", "true")
 		req.Header.Set("HX-Current-URL", currentURL)
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		rec := serveEntry(t, router, req, http.StatusOK)
 
-		if rec.Code != http.StatusOK {
-			t.Fatalf("Status(%s) status = %d, want 200", currentURL, rec.Code)
+		body := rec.Body.String()
+		if gotRow := strings.Contains(body, `id="entry-`+id.String()+`"`); gotRow != wantRow {
+			t.Errorf("Status(%s) rendered row = %v, want %v", currentURL, gotRow, wantRow)
 		}
-		if gotRow := strings.Contains(rec.Body.String(), `id="entry-`+id.String()+`"`); gotRow != wantRow {
-			t.Fatalf("Status(%s) rendered row = %v, want %v", currentURL, gotRow, wantRow)
+		// The failed count still updates when the row leaves the filter.
+		if !strings.Contains(body, `hx-swap-oob="outerHTML"`) || !strings.Contains(body, "1 entry failed to process") {
+			t.Errorf("Status(%s) missing out-of-band banner: %s", currentURL, body)
 		}
 	}
 }
 
-func TestDashboardRowRerendersPreserveReturnTo(t *testing.T) {
-	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440010")
+func TestRowResponsesRefreshFailedBanner(t *testing.T) {
+	id := uuid.New()
+	entry := createTestEntry(id)
+	entry.EnrichmentStatus = model.StatusProcessing
+	statusPath := "/entries/" + id.String() + "/status"
+	editLink := "/entries/" + id.String() + "/edit?return_to=%2F%3Fpage%3D2"
 
 	tests := []struct {
-		name   string
-		method string
-		path   string
-		setup  func(*testing.T, *mockEntryRepo)
+		name        string
+		method      string
+		path        string
+		currentURL  string
+		failed      repository.FailedJobs
+		countErr    error
+		wantContain []string
+		wantAbsent  []string
 	}{
 		{
-			name:   "status polling",
-			method: http.MethodGet,
-			path:   "/entries/" + id.String() + "/status",
+			name: "status polling shows the new count", method: http.MethodGet, path: statusPath,
+			currentURL:  "https://learnd.test/?page=2",
+			failed:      repository.FailedJobs{Enrichment: 2, Entries: 2},
+			wantContain: []string{editLink, "2 entries failed to process", `hx-post="/api/entries/retry-failed"`, `href="/?status=failed"`},
 		},
 		{
-			name:   "refresh enrichment",
-			method: http.MethodPost,
-			path:   "/entries/" + id.String() + "/refresh-enrichment",
-			setup: func(t *testing.T, m *mockEntryRepo) {
-				m.resetEnrichmentFn = func(ctx context.Context, gotID uuid.UUID) error {
-					if gotID != id {
-						t.Fatalf("ResetEnrichment() id = %s, want %s", gotID, id)
-					}
-					return nil
-				}
-			},
+			name: "status hides the banner at zero", method: http.MethodGet, path: statusPath,
+			wantAbsent: []string{"failed to process", "retry-failed"},
+		},
+		{
+			name: "status keeps the failed filter link", method: http.MethodGet, path: statusPath,
+			currentURL:  "https://learnd.test/?status=failed",
+			failed:      repository.FailedJobs{Summary: 1, Entries: 1},
+			wantContain: []string{"1 entry failed to process", `href="/"`, "Show all"},
+			wantAbsent:  []string{"Show failed"},
+		},
+		{
+			name: "status ignores a count error", method: http.MethodGet, path: statusPath,
+			countErr:   errors.New("database error"),
+			wantAbsent: []string{"failed to process"},
+		},
+		{
+			name: "refresh enrichment shows the remaining count", method: http.MethodPost,
+			path:        "/api/entries/" + id.String() + "/refresh-enrichment",
+			currentURL:  "https://learnd.test/?page=2",
+			failed:      repository.FailedJobs{Enrichment: 1, Entries: 1},
+			wantContain: []string{editLink, "1 entry failed to process"},
 		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockEntryRepo{
-				getByIDFn: func(ctx context.Context, reqID uuid.UUID) (*model.Entry, error) {
-					if reqID != id {
-						t.Fatalf("GetByID() id = %s, want %s", reqID, id)
-					}
-					return createTestEntry(id), nil
-				},
-				countByNormalizedURLFn: func(ctx context.Context, normalizedURL string) (int, error) {
-					return 1, nil
+				entry:           entry,
+				countFilteredFn: func(context.Context, repository.ListOptions) (int, error) { return 1, nil },
+				countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
+					return tt.failed, tt.countErr
 				},
 			}
-			if tt.setup != nil {
-				tt.setup(t, mock)
-			}
-
-			router := setupTestHandler(mock)
 			req := httptest.NewRequest(tt.method, tt.path, nil)
-			req.Header.Set("HX-Current-URL", "https://learnd.test/?page=2")
-			rec := httptest.NewRecorder()
+			req.Header.Set("HX-Current-URL", tt.currentURL)
+			rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
-			router.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusOK {
-				t.Fatalf("%s status = %d, want %d", tt.name, rec.Code, http.StatusOK)
+			if mock.getID != id {
+				t.Errorf("GetByID(%s), want %s", mock.getID, id)
 			}
-			want := "/entries/" + id.String() + "/edit?return_to=%2F%3Fpage%3D2"
-			if !strings.Contains(rec.Body.String(), want) {
-				t.Fatalf("%s body = %q, want to contain %q", tt.name, rec.Body.String(), want)
+			if tt.method == http.MethodPost && mock.resetEnrichmentID != id {
+				t.Errorf("ResetEnrichment(%s), want %s", mock.resetEnrichmentID, id)
+			}
+			body := rec.Body.String()
+			common := []string{`id="entry-` + id.String() + `"`, `hx-trigger="every 5s"`, `id="failed-jobs-banner"`, `hx-swap-oob="outerHTML"`}
+			for _, want := range append(common, tt.wantContain...) {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %q: %s", want, body)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(body, absent) {
+					t.Errorf("body contains %q: %s", absent, body)
+				}
 			}
 		})
 	}

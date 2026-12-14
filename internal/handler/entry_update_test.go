@@ -1,11 +1,10 @@
 package handler
 
 import (
-	"context"
-	"errors"
+	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,19 +13,16 @@ import (
 )
 
 func TestUpdate(t *testing.T) {
+	id := uuid.New()
+	entry := createTestEntry(id)
 	tests := []struct {
-		name           string
-		id             string
-		formData       url.Values
-		mockSetup      func(*mockEntryRepo)
-		expectedStatus int
-		expectedBody   string
-		verifyInput    func(*testing.T, *model.UpdateEntryInput)
+		name string
+		form url.Values
+		want model.UpdateEntryInput
 	}{
 		{
-			name: "successful update with all fields",
-			id:   "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{
+			name: "all fields",
+			form: url.Values{
 				"tag":         {"go"},
 				"time_spent":  {"30"},
 				"quantity":    {"1"},
@@ -36,214 +32,69 @@ func TestUpdate(t *testing.T) {
 				"summary":     {"Updated Summary"},
 				"source_type": {"youtube"},
 			},
-			mockSetup: func(m *mockEntryRepo) {
-				id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-				m.updateFn = func(ctx context.Context, reqID uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					entry := createTestEntry(id)
-					return entry, nil
-				}
-				m.countByNormalizedURLFn = func(ctx context.Context, url string) (int, error) {
-					return 1, nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-			verifyInput: func(t *testing.T, input *model.UpdateEntryInput) {
-				if !input.Tag.Set || input.Tag.Value == nil || *input.Tag.Value != "go" {
-					t.Errorf("Update() tag = %v, want \"go\"", input.Tag)
-				}
-				if !input.Title.Set || input.Title.Value == nil || *input.Title.Value != "Updated Title" {
-					t.Errorf("Update() title = %v, want 'Updated Title'", input.Title)
-				}
-				if !input.Description.Set || input.Description.Value == nil || *input.Description.Value != "Updated Description" {
-					t.Errorf("Update() description = %v, want 'Updated Description'", input.Description)
-				}
-				if !input.SummaryText.Set || input.SummaryText.Value == nil || *input.SummaryText.Value != "Updated Summary" {
-					t.Errorf("Update() summary = %v, want 'Updated Summary'", input.SummaryText)
-				}
-				if input.SourceType == nil || *input.SourceType != model.SourceTypeYouTube {
-					t.Errorf("Update() sourceType = %v, want 'youtube'", input.SourceType)
-				}
+			want: model.UpdateEntryInput{
+				Tag:              model.Some(strPtr("go")),
+				TimeSpentSeconds: model.Some(intPtr(1800)),
+				Quantity:         model.Some(intPtr(1)),
+				Notes:            model.Some(strPtr("Test notes")),
+				Title:            model.Some(strPtr("Updated Title")),
+				Description:      model.Some(strPtr("Updated Description")),
+				SummaryText:      model.Some(strPtr("Updated Summary")),
+				SourceType:       sourceTypePtr(model.SourceTypeYouTube),
 			},
 		},
 		{
-			name: "update with empty optional fields clears them",
-			id:   "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{
-				"title":       {""},
-				"description": {"   "},
-				"summary":     {""},
-				"source_type": {""},
-			},
-			mockSetup: func(m *mockEntryRepo) {
-				id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-				m.updateFn = func(ctx context.Context, reqID uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return createTestEntry(id), nil
-				}
-				m.countByNormalizedURLFn = func(ctx context.Context, url string) (int, error) {
-					return 1, nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-			verifyInput: func(t *testing.T, input *model.UpdateEntryInput) {
-				if !input.Title.Set || input.Title.Value != nil {
-					t.Errorf("Update() title = %+v, want set to nil for empty input", input.Title)
-				}
-				if !input.Description.Set || input.Description.Value != nil {
-					t.Errorf("Update() description = %+v, want set to nil for whitespace input", input.Description)
-				}
-				if !input.SummaryText.Set || input.SummaryText.Value != nil {
-					t.Errorf("Update() summary = %+v, want set to nil for empty input", input.SummaryText)
-				}
-				if input.SourceType != nil {
-					t.Errorf("Update() sourceType = %v, want nil for empty input", input.SourceType)
-				}
+			name: "empty fields clear optional values but leave source type unchanged",
+			form: url.Values{"title": {""}, "description": {"   "}, "summary": {""}, "source_type": {""}},
+			want: model.UpdateEntryInput{
+				Title:       model.Some[*string](nil),
+				Description: model.Some[*string](nil),
+				SummaryText: model.Some[*string](nil),
 			},
 		},
 		{
-			name: "update with case-insensitive source types",
-			id:   "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{
-				"source_type": {"PODCAST"},
-			},
-			mockSetup: func(m *mockEntryRepo) {
-				id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-				m.updateFn = func(ctx context.Context, reqID uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return createTestEntry(id), nil
-				}
-				m.countByNormalizedURLFn = func(ctx context.Context, url string) (int, error) {
-					return 1, nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-			verifyInput: func(t *testing.T, input *model.UpdateEntryInput) {
-				if input.SourceType == nil || *input.SourceType != model.SourceTypePodcast {
-					t.Errorf("Update() sourceType = %v, want 'podcast'", input.SourceType)
-				}
-			},
-		},
-		{
-			name: "entry not found returns 404",
-			id:   "550e8400-e29b-41d4-a716-446655440001",
-			formData: url.Values{
-				"title": {"New Title"},
-			},
-			mockSetup: func(m *mockEntryRepo) {
-				m.updateFn = func(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return nil, nil // Entry not found
-				}
-			},
-			expectedStatus: http.StatusNotFound,
-			expectedBody:   "Entry not found",
-		},
-		{
-			name:           "invalid UUID returns 400",
-			id:             "not-a-uuid",
-			formData:       url.Values{},
-			mockSetup:      func(m *mockEntryRepo) {},
-			expectedStatus: http.StatusBadRequest,
-			expectedBody:   "Invalid ID",
-		},
-		{
-			name: "repository error returns 500",
-			id:   "550e8400-e29b-41d4-a716-446655440002",
-			formData: url.Values{
-				"title": {"New Title"},
-			},
-			mockSetup: func(m *mockEntryRepo) {
-				m.updateFn = func(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return nil, errors.New("database error")
-				}
-			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedBody:   "Failed to update entry",
+			name: "case-insensitive source type",
+			form: url.Values{"source_type": {"PODCAST"}},
+			want: model.UpdateEntryInput{SourceType: sourceTypePtr(model.SourceTypePodcast)},
 		},
 		{
 			name: "invalid source type is ignored",
-			id:   "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{
-				"title":       {"Valid Title"},
-				"source_type": {"invalid_type"},
-			},
-			mockSetup: func(m *mockEntryRepo) {
-				id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-				m.updateFn = func(ctx context.Context, reqID uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return createTestEntry(id), nil
-				}
-				m.countByNormalizedURLFn = func(ctx context.Context, url string) (int, error) {
-					return 1, nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-			verifyInput: func(t *testing.T, input *model.UpdateEntryInput) {
-				if input.SourceType != nil {
-					t.Errorf("Update() sourceType = %v, want nil for invalid type", input.SourceType)
-				}
-				if !input.Title.Set || input.Title.Value == nil || *input.Title.Value != "Valid Title" {
-					t.Errorf("Update() title = %v, want 'Valid Title'", input.Title)
-				}
-			},
+			form: url.Values{"title": {"Valid Title"}, "source_type": {"invalid_type"}},
+			want: model.UpdateEntryInput{Title: model.Some(strPtr("Valid Title"))},
 		},
 		{
-			name:     "omitted fields are left unchanged",
-			id:       "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{"notes": {"Only notes"}},
-			mockSetup: func(m *mockEntryRepo) {
-				m.updateFn = func(ctx context.Context, reqID uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-					return createTestEntry(reqID), nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-			verifyInput: func(t *testing.T, input *model.UpdateEntryInput) {
-				if !input.Notes.Set || input.Notes.Value == nil || *input.Notes.Value != "Only notes" {
-					t.Errorf("Update() notes = %+v, want set to 'Only notes'", input.Notes)
-				}
-				for name, set := range map[string]bool{
-					"tag": input.Tag.Set, "time_spent": input.TimeSpentSeconds.Set, "quantity": input.Quantity.Set,
-					"title": input.Title.Set, "description": input.Description.Set, "summary": input.SummaryText.Set,
-				} {
-					if set {
-						t.Errorf("Update() %s is set, want unchanged when omitted", name)
-					}
-				}
-				if input.SourceType != nil {
-					t.Errorf("Update() sourceType = %v, want nil when omitted", *input.SourceType)
-				}
-			},
-		},
-		{
-			name: "invalid tag returns 422",
-			id:   "550e8400-e29b-41d4-a716-446655440000",
-			formData: url.Values{
-				"tag": {"has spaces"},
-			},
-			mockSetup:      func(m *mockEntryRepo) {},
-			expectedStatus: http.StatusUnprocessableEntity,
-			expectedBody:   "invalid tag",
+			name: "omitted fields are unchanged",
+			form: url.Values{"notes": {"Only notes"}},
+			want: model.UpdateEntryInput{Notes: model.Some(strPtr("Only notes"))},
 		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockEntryRepo{}
-			tt.mockSetup(mock)
+			mock := &mockEntryRepo{entry: entry}
+			req := entryFormRequest(http.MethodPut, "/api/entries/"+id.String(), tt.form)
+			rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
-			router := setupTestHandler(mock)
-			path := "/entries/" + tt.id
-			req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(tt.formData.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			rec := httptest.NewRecorder()
-
-			router.ServeHTTP(rec, req)
-
-			if rec.Code != tt.expectedStatus {
-				t.Errorf("Update() status = %d, want %d", rec.Code, tt.expectedStatus)
+			if mock.updateInput == nil {
+				t.Fatal("Update was not called")
 			}
-			if tt.expectedBody != "" && !strings.Contains(rec.Body.String(), tt.expectedBody) {
-				t.Errorf("Update() body = %q, want to contain %q", rec.Body.String(), tt.expectedBody)
+			if mock.updateID != id || !reflect.DeepEqual(*mock.updateInput, tt.want) {
+				got, _ := json.Marshal(mock.updateInput)
+				want, _ := json.Marshal(tt.want)
+				t.Errorf("Update(%s, %s), want Update(%s, %s)", mock.updateID, got, id, want)
 			}
-			if tt.verifyInput != nil && mock.updateCalledWith != nil {
-				tt.verifyInput(t, mock.updateCalledWith)
-			}
+			checkEditToast(t, mock, rec, "Entry updated")
 		})
+	}
+}
+
+func TestUpdateRejectsInvalidTag(t *testing.T) {
+	mock := &mockEntryRepo{}
+	req := entryFormRequest(http.MethodPut, "/api/entries/"+uuid.NewString(), url.Values{"tag": {"has spaces"}})
+	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusUnprocessableEntity)
+	if mock.updateInput != nil {
+		t.Error("Update called with an invalid tag")
+	}
+	if !strings.Contains(rec.Body.String(), "invalid tag") {
+		t.Errorf("body = %q, want invalid tag", rec.Body.String())
 	}
 }

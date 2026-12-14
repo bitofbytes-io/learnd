@@ -8,113 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/drywaters/learnd/internal/model"
 	"github.com/google/uuid"
 )
 
 func TestEditPage(t *testing.T) {
-	tests := []struct {
-		name           string
-		id             string
-		query          string
-		mockSetup      func(*mockEntryRepo)
-		expectedStatus int
-		expectedBody   string
-	}{
-		{
-			name:  "valid entry returns 200",
-			id:    "550e8400-e29b-41d4-a716-446655440000",
-			query: "?return_to=%2F%3Fpage%3D2%26q%3Dgo%26tag%3Dai",
-			mockSetup: func(m *mockEntryRepo) {
-				id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-				m.getByIDFn = func(ctx context.Context, reqID uuid.UUID) (*model.Entry, error) {
-					if reqID == id {
-						return createTestEntry(id), nil
-					}
-					return nil, nil
-				}
-				m.countByNormalizedURLFn = func(ctx context.Context, url string) (int, error) {
-					return 1, nil
-				}
-			},
-			expectedStatus: http.StatusOK,
-		},
-		{
-			name: "entry not found returns 404",
-			id:   "550e8400-e29b-41d4-a716-446655440001",
-			mockSetup: func(m *mockEntryRepo) {
-				m.getByIDFn = func(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
-					return nil, nil // Entry not found
-				}
-			},
-			expectedStatus: http.StatusNotFound,
-			expectedBody:   "Entry not found",
-		},
-		{
-			name:           "invalid UUID returns 400",
-			id:             "not-a-uuid",
-			mockSetup:      func(m *mockEntryRepo) {},
-			expectedStatus: http.StatusBadRequest,
-			expectedBody:   "Invalid ID",
-		},
-		{
-			name:           "empty ID returns 400",
-			id:             "",
-			mockSetup:      func(m *mockEntryRepo) {},
-			expectedStatus: http.StatusBadRequest,
-			expectedBody:   "Invalid ID",
-		},
-		{
-			name: "repository error returns 500",
-			id:   "550e8400-e29b-41d4-a716-446655440002",
-			mockSetup: func(m *mockEntryRepo) {
-				m.getByIDFn = func(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
-					return nil, errors.New("database error")
-				}
-			},
-			expectedStatus: http.StatusInternalServerError,
-			expectedBody:   "Failed to get entry",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockEntryRepo{}
-			tt.mockSetup(mock)
-
-			router := setupTestHandler(mock)
-			path := "/entries/" + tt.id + "/edit" + tt.query
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			rec := httptest.NewRecorder()
-
-			router.ServeHTTP(rec, req)
-
-			if rec.Code != tt.expectedStatus {
-				t.Errorf("EditPage() status = %d, want %d", rec.Code, tt.expectedStatus)
-			}
-			if tt.expectedBody != "" && !strings.Contains(rec.Body.String(), tt.expectedBody) {
-				t.Errorf("EditPage() body = %q, want to contain %q", rec.Body.String(), tt.expectedBody)
-			}
-			if tt.expectedStatus == http.StatusOK {
-				body := rec.Body.String()
-				if tt.query != "" {
-					for _, want := range []string{
-						`href="/?page=2&amp;q=go&amp;tag=ai" hx-boost="false"`,
-						`data-return-to="/?page=2&amp;q=go&amp;tag=ai"`,
-						`evt.detail.elt === editForm && evt.detail.successful`,
-					} {
-						if !strings.Contains(body, want) {
-							t.Errorf("EditPage() body = %q, want to contain %q", body, want)
-						}
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestEditPageSuggestsTagsInUse(t *testing.T) {
-	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440010")
+	id := uuid.New()
+	path := "/entries/" + id.String() + "/edit?return_to=%2F%3Fpage%3D2%26q%3Dgo%26tag%3Dai"
 	tests := []struct {
 		name    string
 		tags    []string
@@ -132,28 +31,46 @@ func TestEditPageSuggestsTagsInUse(t *testing.T) {
 			want:    `list="tag-suggestions"><datalist id="tag-suggestions"></datalist>`,
 		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockEntryRepo{
-				getByIDFn: func(ctx context.Context, reqID uuid.UUID) (*model.Entry, error) {
-					return createTestEntry(reqID), nil
-				},
-				listTagsFn: func(ctx context.Context) ([]string, error) {
-					return tt.tags, tt.tagsErr
-				},
+				entry:      createTestEntry(id),
+				listTagsFn: func(context.Context) ([]string, error) { return tt.tags, tt.tagsErr },
 			}
-
-			req := httptest.NewRequest(http.MethodGet, "/entries/"+id.String()+"/edit", nil)
-			rec := httptest.NewRecorder()
-			setupTestHandler(mock).ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusOK {
-				t.Fatalf("EditPage() status = %d, want %d", rec.Code, http.StatusOK)
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+			if mock.getID != id {
+				t.Errorf("GetByID(%s), want %s", mock.getID, id)
 			}
-			if body := rec.Body.String(); !strings.Contains(body, tt.want) {
-				t.Fatalf("EditPage() body missing %q: %q", tt.want, body)
+			for _, want := range []string{
+				tt.want,
+				`href="/?page=2&amp;q=go&amp;tag=ai" hx-boost="false"`,
+				`data-return-to="/?page=2&amp;q=go&amp;tag=ai"`,
+				`evt.detail.elt === editForm && evt.detail.successful`,
+			} {
+				if !strings.Contains(rec.Body.String(), want) {
+					t.Errorf("EditPage() body missing %q", want)
+				}
 			}
 		})
 	}
+}
+
+// The edit form uses hx-swap="none" for updates and summary refreshes.
+func checkEditToast(t *testing.T, mock *mockEntryRepo, rec *httptest.ResponseRecorder, toast string) {
+	t.Helper()
+	if rec.Body.Len() != 0 || mock.duplicateCountCalls != 0 {
+		t.Errorf("expected no row rendering, got %d duplicate counts and body %q", mock.duplicateCountCalls, rec.Body.String())
+	}
+	if got := rec.Header().Get("HX-Trigger"); !strings.Contains(got, toast) {
+		t.Errorf("HX-Trigger = %q, want %q", got, toast)
+	}
+}
+
+func TestRefreshSummaryReturnsOnlyToast(t *testing.T) {
+	id := uuid.New()
+	mock := &mockEntryRepo{entry: createTestEntry(id)}
+	req := httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-summary", nil)
+	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	checkEditToast(t, mock, rec, "Summary queued")
 }

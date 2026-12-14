@@ -2,6 +2,11 @@ package handler
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/drywaters/learnd/internal/model"
@@ -10,69 +15,57 @@ import (
 	"github.com/google/uuid"
 )
 
-// Helper functions for creating pointers
-func intPtr(v int) *int {
-	return &v
-}
+func intPtr(v int) *int                                  { return &v }
+func strPtr(v string) *string                            { return &v }
+func sourceTypePtr(v model.SourceType) *model.SourceType { return &v }
 
-func strPtr(v string) *string {
-	return &v
-}
-
-func sourceTypePtr(v model.SourceType) *model.SourceType {
-	return &v
-}
-
-// mockEntryRepo is a mock implementation of EntryRepo for testing
 type mockEntryRepo struct {
-	getByIDFn                         func(ctx context.Context, id uuid.UUID) (*model.Entry, error)
-	createFn                          func(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error)
-	updateFn                          func(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error)
-	deleteFn                          func(ctx context.Context, id uuid.UUID) error
-	listFn                            func(ctx context.Context, opts repository.ListOptions) ([]model.Entry, error)
-	countFn                           func(ctx context.Context) (int, error)
-	countFilteredFn                   func(ctx context.Context, opts repository.ListOptions) (int, error)
-	listTagsFn                        func(ctx context.Context) ([]string, error)
-	getLatestByNormalizedURLFn        func(ctx context.Context, normalizedURL string) (*repository.DuplicateEntry, error)
-	countByNormalizedURLFn            func(ctx context.Context, normalizedURL string) (int, error)
-	getDuplicateCountsByNormalizedURL func(ctx context.Context, normalizedURLs []string) (map[string]int, error)
-	listByNormalizedURLFn             func(ctx context.Context, normalizedURL string) ([]model.Entry, error)
-	resetEnrichmentFn                 func(ctx context.Context, id uuid.UUID) error
-	resetSummaryFn                    func(ctx context.Context, id uuid.UUID) error
-	countFailedJobsFn                 func(ctx context.Context) (repository.FailedJobs, error)
-	retryFailedJobsFn                 func(ctx context.Context, includeSummaries bool) (repository.FailedJobs, error)
+	entry      *model.Entry
+	getErr     error
+	updateErr  error
+	deleteErr  error
+	count      int
+	duplicates []model.Entry
+	requeued   repository.FailedJobs
+	retryErr   error
 
-	// Track calls for assertions
-	updateCalledWith *model.UpdateEntryInput
+	// Recorded arguments and calls.
+	createInput         *model.CreateEntryInput
+	updateInput         *model.UpdateEntryInput
+	getID               uuid.UUID
+	updateID            uuid.UUID
+	deletedID           uuid.UUID
+	resetEnrichmentID   uuid.UUID
+	duplicateCountCalls int
+	listedURL           string
+	includeSummaries    bool
+
+	// Dashboard tests also use this fake to inspect filters and pagination.
+	listFn                            func(context.Context, repository.ListOptions) ([]model.Entry, error)
+	countFilteredFn                   func(context.Context, repository.ListOptions) (int, error)
+	listTagsFn                        func(context.Context) ([]string, error)
+	getDuplicateCountsByNormalizedURL func(context.Context, []string) (map[string]int, error)
+	countFailedJobsFn                 func(context.Context) (repository.FailedJobs, error)
 }
 
-func (m *mockEntryRepo) GetByID(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
-	if m.getByIDFn != nil {
-		return m.getByIDFn(ctx, id)
-	}
-	return nil, nil
+func (m *mockEntryRepo) GetByID(_ context.Context, id uuid.UUID) (*model.Entry, error) {
+	m.getID = id
+	return m.entry, m.getErr
 }
 
-func (m *mockEntryRepo) Create(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error) {
-	if m.createFn != nil {
-		return m.createFn(ctx, input)
-	}
-	return nil, nil
+func (m *mockEntryRepo) Create(_ context.Context, input *model.CreateEntryInput) (*model.Entry, error) {
+	m.createInput = input
+	return m.entry, nil
 }
 
-func (m *mockEntryRepo) Update(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
-	m.updateCalledWith = input
-	if m.updateFn != nil {
-		return m.updateFn(ctx, id, input)
-	}
-	return nil, nil
+func (m *mockEntryRepo) Update(_ context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
+	m.updateID, m.updateInput = id, input
+	return m.entry, m.updateErr
 }
 
-func (m *mockEntryRepo) Delete(ctx context.Context, id uuid.UUID) error {
-	if m.deleteFn != nil {
-		return m.deleteFn(ctx, id)
-	}
-	return nil
+func (m *mockEntryRepo) Delete(_ context.Context, id uuid.UUID) error {
+	m.deletedID = id
+	return m.deleteErr
 }
 
 func (m *mockEntryRepo) List(ctx context.Context, opts repository.ListOptions) ([]model.Entry, error) {
@@ -82,11 +75,8 @@ func (m *mockEntryRepo) List(ctx context.Context, opts repository.ListOptions) (
 	return nil, nil
 }
 
-func (m *mockEntryRepo) Count(ctx context.Context) (int, error) {
-	if m.countFn != nil {
-		return m.countFn(ctx)
-	}
-	return 0, nil
+func (m *mockEntryRepo) Count(context.Context) (int, error) {
+	return m.count, nil
 }
 
 func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error) {
@@ -103,45 +93,33 @@ func (m *mockEntryRepo) ListTags(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
 
-func (m *mockEntryRepo) GetLatestByNormalizedURL(ctx context.Context, normalizedURL string) (*repository.DuplicateEntry, error) {
-	if m.getLatestByNormalizedURLFn != nil {
-		return m.getLatestByNormalizedURLFn(ctx, normalizedURL)
-	}
+func (m *mockEntryRepo) GetLatestByNormalizedURL(context.Context, string) (*repository.DuplicateEntry, error) {
 	return nil, nil
 }
 
-func (m *mockEntryRepo) CountByNormalizedURL(ctx context.Context, normalizedURL string) (int, error) {
-	if m.countByNormalizedURLFn != nil {
-		return m.countByNormalizedURLFn(ctx, normalizedURL)
-	}
-	return 1, nil
+func (m *mockEntryRepo) CountByNormalizedURL(context.Context, string) (int, error) {
+	m.duplicateCountCalls++
+	return max(1, len(m.duplicates)), nil
 }
 
-func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(ctx context.Context, normalizedURLs []string) (map[string]int, error) {
+func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(ctx context.Context, urls []string) (map[string]int, error) {
 	if m.getDuplicateCountsByNormalizedURL != nil {
-		return m.getDuplicateCountsByNormalizedURL(ctx, normalizedURLs)
+		return m.getDuplicateCountsByNormalizedURL(ctx, urls)
 	}
 	return nil, nil
 }
 
-func (m *mockEntryRepo) ListByNormalizedURL(ctx context.Context, normalizedURL string) ([]model.Entry, error) {
-	if m.listByNormalizedURLFn != nil {
-		return m.listByNormalizedURLFn(ctx, normalizedURL)
-	}
-	return nil, nil
+func (m *mockEntryRepo) ListByNormalizedURL(_ context.Context, normalizedURL string) ([]model.Entry, error) {
+	m.listedURL = normalizedURL
+	return m.duplicates, nil
 }
 
-func (m *mockEntryRepo) ResetEnrichment(ctx context.Context, id uuid.UUID) error {
-	if m.resetEnrichmentFn != nil {
-		return m.resetEnrichmentFn(ctx, id)
-	}
+func (m *mockEntryRepo) ResetEnrichment(_ context.Context, id uuid.UUID) error {
+	m.resetEnrichmentID = id
 	return nil
 }
 
-func (m *mockEntryRepo) ResetSummary(ctx context.Context, id uuid.UUID) error {
-	if m.resetSummaryFn != nil {
-		return m.resetSummaryFn(ctx, id)
-	}
+func (m *mockEntryRepo) ResetSummary(context.Context, uuid.UUID) error {
 	return nil
 }
 
@@ -152,42 +130,54 @@ func (m *mockEntryRepo) CountFailedJobs(ctx context.Context) (repository.FailedJ
 	return repository.FailedJobs{}, nil
 }
 
-func (m *mockEntryRepo) RetryFailedJobs(ctx context.Context, includeSummaries bool) (repository.FailedJobs, error) {
-	if m.retryFailedJobsFn != nil {
-		return m.retryFailedJobsFn(ctx, includeSummaries)
-	}
-	return repository.FailedJobs{}, nil
+func (m *mockEntryRepo) RetryFailedJobs(_ context.Context, includeSummaries bool) (repository.FailedJobs, error) {
+	m.includeSummaries = includeSummaries
+	return m.requeued, m.retryErr
 }
 
-// createTestEntry creates a sample entry for testing
 func createTestEntry(id uuid.UUID) *model.Entry {
-	title := "Test Entry"
-	description := "Test Description"
-	summary := "Test Summary"
 	return &model.Entry{
 		ID:               id,
 		CreatedAt:        time.Now(),
 		UpdatedAt:        time.Now(),
-		SourceURL:        "https://example.com/test",
-		NormalizedURL:    "example.com/test",
+		SourceURL:        "https://example.com/test/",
+		NormalizedURL:    "https://example.com/test",
 		Tag:              strPtr("test"),
 		SourceType:       model.SourceTypeArticle,
-		Title:            &title,
-		Description:      &description,
-		SummaryText:      &summary,
+		Title:            strPtr("Test Entry"),
+		Description:      strPtr("Test Description"),
+		SummaryText:      strPtr("Test Summary"),
 		EnrichmentStatus: model.StatusOK,
 		SummaryStatus:    model.StatusOK,
 	}
 }
 
-// setupTestHandler creates a chi router with the entry handler for testing
-func setupTestHandler(repo EntryRepo) *chi.Mux {
-	handler := NewEntryHandler(repo, false)
+func setupTestHandler(repo EntryRepo, summaryEnabled bool) *chi.Mux {
+	handler := NewEntryHandler(repo, summaryEnabled)
 	r := chi.NewRouter()
-	r.Get("/entries/{id}/edit", handler.EditPage)
-	r.Put("/entries/{id}", handler.Update)
+	r.Post("/api/entries", handler.Create)
+	r.Put("/api/entries/{id}", handler.Update)
+	r.Delete("/api/entries/{id}", handler.Delete)
+	r.Post("/api/entries/retry-failed", handler.RetryFailed)
+	r.Post("/api/entries/{id}/refresh-enrichment", handler.RefreshEnrichment)
+	r.Post("/api/entries/{id}/refresh-summary", handler.RefreshSummary)
 	r.Get("/entries/{id}/status", handler.Status)
-	r.Post("/entries/{id}/refresh-enrichment", handler.RefreshEnrichment)
-	r.Post("/entries/{id}/refresh-summary", handler.RefreshSummary)
+	r.Get("/entries/{id}/edit", handler.EditPage)
 	return r
+}
+
+func entryFormRequest(method, path string, form url.Values) *http.Request {
+	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return req
+}
+
+func serveEntry(t *testing.T, router http.Handler, req *http.Request, wantStatus int) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != wantStatus {
+		t.Fatalf("%s %s status = %d, want %d: %s", req.Method, req.URL, rec.Code, wantStatus, rec.Body.String())
+	}
+	return rec
 }

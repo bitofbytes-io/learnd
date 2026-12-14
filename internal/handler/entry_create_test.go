@@ -1,9 +1,7 @@
 package handler
 
 import (
-	"context"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -35,53 +33,21 @@ func TestBuildEntryViewLeavesUnsafeLegacyURLAsText(t *testing.T) {
 }
 
 func TestCreateRejectsUnsafeSourceURL(t *testing.T) {
-	mock := &mockEntryRepo{
-		createFn: func(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error) {
-			t.Fatal("Create should not be called for unsafe URL")
-			return nil, nil
-		},
-	}
-	handler := NewEntryHandler(mock, false)
-
-	form := url.Values{"url": {"http://127.0.0.1/private"}}
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-
-	handler.Create(rec, req)
-
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("Create() status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
+	mock := &mockEntryRepo{}
+	req := entryFormRequest(http.MethodPost, "/api/entries", url.Values{"url": {"http://127.0.0.1/private"}})
+	serveEntry(t, setupTestHandler(mock, false), req, http.StatusUnprocessableEntity)
+	if mock.createInput != nil {
+		t.Fatal("Create should not be called for unsafe URL")
 	}
 }
 
 func TestCreateStoresValidatedSourceURL(t *testing.T) {
-	id := uuid.New()
-	var gotInput *model.CreateEntryInput
-	mock := &mockEntryRepo{
-		createFn: func(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error) {
-			gotInput = input
-			entry := createTestEntry(id)
-			entry.SourceURL = input.SourceURL
-			entry.NormalizedURL = input.NormalizedURL
-			return entry, nil
-		},
-		countFn: func(ctx context.Context) (int, error) {
-			return 1, nil
-		},
-	}
-	handler := NewEntryHandler(mock, false)
-
+	mock := &mockEntryRepo{entry: createTestEntry(uuid.New())}
 	form := url.Values{"url": {"https://Example.com/path/?utm_source=x#section"}}
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
+	req := entryFormRequest(http.MethodPost, "/api/entries", form)
+	serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
-	handler.Create(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("Create() status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
+	gotInput := mock.createInput
 	if gotInput == nil {
 		t.Fatal("Create was not called")
 	}
@@ -90,5 +56,24 @@ func TestCreateStoresValidatedSourceURL(t *testing.T) {
 	}
 	if gotInput.NormalizedURL != "https://example.com/path" {
 		t.Fatalf("NormalizedURL = %q", gotInput.NormalizedURL)
+	}
+}
+
+func TestCreateRerendersExistingDuplicates(t *testing.T) {
+	created := createTestEntry(uuid.New())
+	older := createTestEntry(uuid.New())
+	mock := &mockEntryRepo{entry: created, duplicates: []model.Entry{*created, *older}}
+	form := url.Values{"url": {created.SourceURL}, "allow_duplicate": {"1"}}
+	req := entryFormRequest(http.MethodPost, "/api/entries", form)
+	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+
+	body := rec.Body.String()
+	newRow := strings.Index(body, `id="entry-`+created.ID.String()+`"`)
+	oldRow := strings.Index(body, `id="entry-`+older.ID.String()+`"`)
+	if newRow < 0 || oldRow < newRow {
+		t.Fatalf("Create() body should render the new row, then the duplicate: %s", body)
+	}
+	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != 1 {
+		t.Fatalf("Create() rendered %d OOB rows, want 1 (the older duplicate)", got)
 	}
 }
