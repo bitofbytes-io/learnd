@@ -1,7 +1,16 @@
 package pages
 
 import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,9 +84,6 @@ func TestEditPage(t *testing.T) {
 				`id="title" name="title" value="Go Tips"`,
 				`id="description" name="description" value="A short intro"`,
 				`>Summary body</textarea>`,
-				`editForm.addEventListener('htmx:configRequest'`,
-				`summary.value === summary.defaultValue`,
-				`evt.detail.formData.delete('summary')`,
 				`<option value="podcast" selected>Podcast</option>`,
 				`<a href="/?page=2" hx-boost="false"`,
 				"Save Changes",
@@ -115,5 +121,95 @@ func TestEditPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assertRendered(t, renderPage(t, EditPage(tt.entry, tt.returnTo, tt.tags)), tt.want, tt.absent)
 		})
+	}
+}
+
+func TestEditPageSummaryRequest(t *testing.T) {
+	if _, err := exec.LookPath("google-chrome"); err != nil {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal(err)
+		}
+		t.Skip("install google-chrome to test edit form submissions")
+	}
+
+	const original = "First line\nSecond line"
+	tests := []struct {
+		name    string
+		initial string
+		edits   []string
+		want    []string // nil means omitted, an empty string means explicitly cleared.
+	}{
+		{"unchanged empty", "", []string{}, nil},
+		{"unchanged", original, []string{}, nil},
+		{"reverted", original, []string{"draft", original}, nil},
+		{"cleared", original, []string{""}, []string{""}},
+		{"replaced", original, []string{"New & improved"}, []string{"New & improved"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SummaryText: &tt.initial}}
+			// Keep the success redirect on the same page.
+			page := renderPage(t, EditPage(entry, "#done", nil))
+			edits, err := json.Marshal(tt.edits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Drive the rendered form after HTMX has bound its event handlers.
+			page = strings.Replace(page, "</body>", `<script>
+				window.addEventListener("load", () => {
+					const summary = document.getElementById("summary");
+					for (const value of `+string(edits)+`) {
+						summary.value = value;
+						summary.dispatchEvent(new Event("input", {bubbles: true}));
+					}
+					document.getElementById("notes").value = "updated notes";
+					summary.form.requestSubmit();
+				});
+			</script></body>`, 1)
+
+			var puts atomic.Int32
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+				// Keep the page from fetching external fonts.
+				w.Header().Set("Content-Security-Policy", "connect-src 'self'; style-src 'self' 'unsafe-inline'")
+				_, _ = io.WriteString(w, page)
+			})
+			mux.HandleFunc("GET /static/htmx.min.js", func(w http.ResponseWriter, r *http.Request) {
+				http.ServeFile(w, r, "../../../static/htmx.min.js")
+			})
+			mux.HandleFunc("PUT /api/entries/"+entry.ID.String(), func(w http.ResponseWriter, r *http.Request) {
+				puts.Add(1)
+				if err := r.ParseForm(); err != nil {
+					t.Error(err)
+				}
+				if r.Header.Get("HX-Request") != "true" || r.PostForm.Get("notes") != "updated notes" {
+					t.Error("expected an HTMX submission with updated notes")
+				}
+				if got := r.PostForm["summary"]; !slices.Equal(got, tt.want) {
+					t.Errorf("submitted summary = %q, want %q", got, tt.want)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			visitInChrome(t, server.URL)
+			if got := puts.Load(); got != 1 {
+				t.Errorf("received %d edit PUTs, want 1", got)
+			}
+		})
+	}
+}
+
+func visitInChrome(t *testing.T, url string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// Give HTMX time to finish its asynchronous PUT before Chrome dumps the DOM and exits.
+	cmd := exec.CommandContext(ctx, "google-chrome", // #nosec G204 -- only the local httptest server URL varies.
+		"--headless", "--dump-dom", "--virtual-time-budget=5000", "--disable-background-networking", url)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("headless Chrome: %v\n%s", err, stderr.String())
 	}
 }
