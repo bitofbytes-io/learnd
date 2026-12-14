@@ -40,6 +40,11 @@ func TestNormalizeURL(t *testing.T) {
 			raw:  "https://[2001:4860:4860::8888]/watch/?utm_source=newsletter",
 			want: "https://[2001:4860:4860::8888]/watch",
 		},
+		{
+			name: "preserves public ipv6 literal with nonstandard port",
+			raw:  "https://[2001:4860:4860::8888]:8443/watch",
+			want: "https://[2001:4860:4860::8888]:8443/watch",
+		},
 	}
 
 	for _, tt := range tests {
