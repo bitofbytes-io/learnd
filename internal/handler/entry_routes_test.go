@@ -15,10 +15,16 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestEntryRoutesRejectBadIDs(t *testing.T) {
+func TestEntryRoutesLookupErrors(t *testing.T) {
 	missing := uuid.MustParse("550e8400-e29b-41d4-a716-446655440099")
+	failed := uuid.New()
 	mock := &mockEntryRepo{
-		getByIDFn: func(ctx context.Context, id uuid.UUID) (*model.Entry, error) { return nil, nil },
+		getByIDFn: func(_ context.Context, id uuid.UUID) (*model.Entry, error) {
+			if id == failed {
+				return nil, errors.New("db down")
+			}
+			return nil, nil
+		},
 	}
 	handler := NewEntryHandler(mock, false)
 	router := chi.NewRouter()
@@ -33,7 +39,11 @@ func TestEntryRoutesRejectBadIDs(t *testing.T) {
 		{http.MethodPost, "/refresh-enrichment"},
 		{http.MethodPost, "/refresh-summary"},
 	} {
-		for id, want := range map[string]int{"not-a-uuid": http.StatusBadRequest, missing.String(): http.StatusNotFound} {
+		for id, want := range map[string]int{
+			"not-a-uuid":     http.StatusBadRequest,
+			missing.String(): http.StatusNotFound,
+			failed.String():  http.StatusInternalServerError,
+		} {
 			req := httptest.NewRequest(route.method, "/entries/"+id+route.suffix, nil)
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
