@@ -2,7 +2,6 @@ package enricher
 
 import (
 	"context"
-	"sort"
 	"time"
 
 	"github.com/drywaters/learnd/internal/model"
@@ -27,44 +26,25 @@ type Enricher interface {
 
 	// Enrich extracts metadata from the URL
 	Enrich(ctx context.Context, url string) (*Result, error)
-
-	// Priority returns the enricher priority (lower = higher priority)
-	Priority() int
 }
 
 // Registry manages enrichers and routes URLs to appropriate handlers
 type Registry struct {
-	enrichers []Enricher
+	providers []Enricher
 	fallback  Enricher
 }
 
-// NewRegistry creates a new enricher registry with a fallback enricher.
-// The fallback enricher is used when no registered enricher can handle a URL.
-// Panics if fallback is nil.
-func NewRegistry(fallback Enricher) *Registry {
+// NewRegistry tries providers in order and uses fallback only if none match.
+func NewRegistry(fallback Enricher, providers ...Enricher) *Registry {
 	if fallback == nil {
 		panic("fallback enricher must not be nil")
 	}
-	return &Registry{
-		enrichers: make([]Enricher, 0),
-		fallback:  fallback,
-	}
+	return &Registry{providers: providers, fallback: fallback}
 }
 
-// Register adds an enricher to the registry
-func (r *Registry) Register(e Enricher) {
-	r.enrichers = append(r.enrichers, e)
-	// Sort by priority (lower = higher priority)
-	sort.Slice(r.enrichers, func(i, j int) bool {
-		return r.enrichers[i].Priority() < r.enrichers[j].Priority()
-	})
-}
-
-// Enrich processes a URL using the appropriate enricher.
-// The first enricher that can handle the URL is authoritative - if it fails,
-// the error is returned rather than falling back to a generic enricher.
+// Enrich returns the first matching provider's result, including any error.
 func (r *Registry) Enrich(ctx context.Context, url string) (*Result, error) {
-	for _, e := range r.enrichers {
+	for _, e := range r.providers {
 		if e.CanHandle(url) {
 			return e.Enrich(ctx, url)
 		}

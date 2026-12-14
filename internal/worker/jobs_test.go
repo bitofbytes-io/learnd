@@ -44,7 +44,6 @@ func (e fakeEnricher) Enrich(ctx context.Context, url string) (*enricher.Result,
 	return e.call(ctx, url)
 }
 func (fakeEnricher) CanHandle(string) bool { return true }
-func (fakeEnricher) Priority() int         { return 1 }
 
 func createWorkerEntry(t *testing.T, pool *pgxpool.Pool, ready bool) uuid.UUID {
 	t.Helper()
@@ -297,7 +296,13 @@ func TestProcessingDeadlineDoesNotAutomaticallyRetry(t *testing.T) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}}
-			worker := New(repo, repository.NewSummaryCacheRepository(pool), enricher.NewRegistry(enrich), summarize, Config{})
+			// Both providers match. The first one's timeout must end the attempt.
+			backup := fakeEnricher{call: func(context.Context, string) (*enricher.Result, error) {
+				t.Error("unexpected call to a later provider or fallback")
+				return &enricher.Result{}, nil
+			}}
+			registry := enricher.NewRegistry(backup, enrich, backup)
+			worker := New(repo, repository.NewSummaryCacheRepository(pool), registry, summarize, Config{})
 			worker.processingTimeout = 50 * time.Millisecond
 			process := func(ctx context.Context) { worker.process(ctx, kind) }
 			// A live parent context distinguishes a job deadline from worker shutdown.
@@ -367,7 +372,9 @@ func TestSuccessfulProviderResultHasSeparateSaveDeadline(t *testing.T) {
 				nearDeadline(ctx)
 				return &summarizer.Result{Text: "saved summary", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
 			}}
-			worker := New(repo, repository.NewSummaryCacheRepository(pool), enricher.NewRegistry(enrich), summarize, Config{BatchSize: 1})
+			// The example.test URL should reach the fallback.
+			registry := enricher.NewRegistry(enrich, enricher.NewPodcastEnricher())
+			worker := New(repo, repository.NewSummaryCacheRepository(pool), registry, summarize, Config{BatchSize: 1})
 			worker.processingTimeout = 500 * time.Millisecond
 			process := func(ctx context.Context) { worker.process(ctx, kind) }
 			process(context.Background())

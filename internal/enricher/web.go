@@ -2,8 +2,6 @@ package enricher
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,7 +27,6 @@ func NewWebEnricher() *WebEnricher {
 	}
 }
 
-func (e *WebEnricher) Priority() int           { return 100 } // Lowest priority, fallback
 func (e *WebEnricher) CanHandle(_ string) bool { return true }
 
 func (e *WebEnricher) Enrich(ctx context.Context, rawURL string) (*Result, error) {
@@ -38,37 +35,13 @@ func (e *WebEnricher) Enrich(ctx context.Context, rawURL string) (*Result, error
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "GET", parsedURL.String(), nil)
+	doc, pageURL, err := fetchHTML(ctx, e.client, parsedURL, http.Header{
+		"User-Agent": {"Mozilla/5.0 (compatible; Learnd/1.0)"},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, err
 	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Learnd/1.0)")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-
-	resp, err := e.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch URL: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP error: %d", resp.StatusCode)
-	}
-
-	// Limit reading to 1MB
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	// Parse HTML
-	doc, err := html.Parse(strings.NewReader(string(body)))
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse HTML: %w", err)
-	}
-
-	return webResult(doc, parsedURL, resp.Request.URL), nil
+	return webResult(doc, parsedURL, pageURL), nil
 }
 
 func webResult(doc *html.Node, sourceURL, pageURL *url.URL) *Result {
@@ -96,46 +69,23 @@ func webResult(doc *html.Node, sourceURL, pageURL *url.URL) *Result {
 
 // extractMetadata walks the HTML tree and extracts title, description, etc.
 // pageURL is the final fetched URL, used to resolve and vet the canonical link.
-func extractMetadata(n *html.Node, pageURL *url.URL, result *Result) {
-	if n.Type == html.ElementNode {
+func extractMetadata(doc *html.Node, pageURL *url.URL, result *Result) {
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
 		switch n.Data {
 		case "title":
 			if n.FirstChild != nil && result.Title == "" {
 				result.Title = strings.TrimSpace(n.FirstChild.Data)
 			}
 		case "meta":
-			var name, property, content string
-			for _, attr := range n.Attr {
-				switch attr.Key {
-				case "name":
-					name = attr.Val
-				case "property":
-					property = attr.Val
-				case "content":
-					content = attr.Val
-				}
-			}
-
-			// Open Graph tags take priority
-			switch property {
-			case "og:title":
-				if content != "" {
-					result.Title = content
-				}
-			case "og:description":
-				if content != "" {
-					result.Description = content
-				}
-			case "og:type":
+			name, property, content := extractMeta(n, result)
+			if property == "og:type" {
 				result.Metadata["og_type"] = content
 			}
-
-			// Fall back to standard meta tags
-			switch name {
-			case "description":
-				if result.Description == "" && content != "" {
-					result.Description = content
-				}
+			if name == "description" && result.Description == "" {
+				result.Description = content
 			}
 		case "link":
 			var rel, href string
@@ -153,10 +103,6 @@ func extractMetadata(n *html.Node, pageURL *url.URL, result *Result) {
 				}
 			}
 		}
-	}
-
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		extractMetadata(c, pageURL, result)
 	}
 }
 
@@ -264,25 +210,15 @@ func findPrimaryContentNode(doc *html.Node) *html.Node {
 }
 
 func countWords(n *html.Node) int {
-	return countWordsRecursive(n, false)
-}
-
-func countWordsRecursive(n *html.Node, skip bool) int {
 	if n == nil {
 		return 0
 	}
 
 	if n.Type == html.ElementNode {
 		switch n.Data {
-		case "script", "style", "noscript", "svg", "canvas", "head":
+		case "script", "style", "noscript", "svg", "canvas", "head", "nav", "footer", "aside":
 			return 0
-		case "nav", "footer", "aside":
-			skip = true
 		}
-	}
-
-	if skip {
-		return 0
 	}
 
 	if n.Type == html.TextNode {
@@ -291,7 +227,7 @@ func countWordsRecursive(n *html.Node, skip bool) int {
 
 	total := 0
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		total += countWordsRecursive(c, skip)
+		total += countWords(c)
 	}
 	return total
 }

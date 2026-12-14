@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -35,8 +34,6 @@ func NewPodcastEnricher() *PodcastEnricher {
 	}
 }
 
-func (e *PodcastEnricher) Priority() int { return 20 }
-
 func (e *PodcastEnricher) CanHandle(rawURL string) bool {
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
@@ -65,38 +62,16 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 		episodeID = matches[1]
 	}
 
-	// Fetch the page and parse HTML for metadata
-	req, err := http.NewRequestWithContext(ctx, "GET", parsedURL.String(), nil)
+	doc, pageURL, err := fetchHTML(ctx, e.client, parsedURL, http.Header{
+		"User-Agent":      {"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
+		"Accept-Language": {"en-US,en;q=0.9"},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-
-	resp, err := e.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch URL: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP error: %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	doc, err := html.Parse(strings.NewReader(string(body)))
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse HTML: %w", err)
+		return nil, err
 	}
 
 	result := &Result{
-		CanonicalURL: resp.Request.URL.String(),
+		CanonicalURL: pageURL.String(),
 		Domain:       parsedURL.Hostname(),
 		SourceType:   model.SourceTypePodcast,
 		Metadata: map[string]interface{}{
@@ -115,72 +90,49 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 }
 
 // extractPodcastMetadata extracts podcast-specific metadata from HTML
-func extractPodcastMetadata(n *html.Node, result *Result) {
-	if n.Type == html.ElementNode && n.Data == "meta" {
-		var property, name, content string
-		for _, attr := range n.Attr {
-			switch attr.Key {
-			case "property":
-				property = attr.Val
-			case "name":
-				name = attr.Val
-			case "content":
-				content = attr.Val
-			}
+func extractPodcastMetadata(doc *html.Node, result *Result) {
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
 		}
-
-		switch property {
-		case "og:title":
-			if content != "" {
-				result.Title = content
-			}
-		case "og:description":
-			if content != "" {
-				result.Description = content
-			}
-		case "music:duration":
-			// Require the whole value to be a positive integer so malformed
-			// metadata cannot suppress a valid JSON-LD duration below.
-			if seconds, err := strconv.Atoi(strings.TrimSpace(content)); err == nil && seconds > 0 {
-				result.RuntimeSeconds = &seconds
-			}
-		case "music:release_date":
-			if content != "" {
+		switch n.Data {
+		case "meta":
+			name, property, content := extractMeta(n, result)
+			switch property {
+			case "music:duration":
+				// Require the whole value to be a positive integer so malformed
+				// metadata cannot suppress a valid JSON-LD duration below.
+				if seconds, err := strconv.Atoi(strings.TrimSpace(content)); err == nil && seconds > 0 {
+					result.RuntimeSeconds = &seconds
+				}
+			case "music:release_date":
 				if t, err := time.Parse("2006-01-02", content); err == nil {
 					result.PublishedAt = &t
 				}
 			}
-		}
-
-		// Apple-specific meta tags
-		switch name {
-		case "apple:title":
-			if result.Title == "" && content != "" {
+			if name == "apple:title" && result.Title == "" {
 				result.Title = content
 			}
-		case "apple:description":
-			if result.Description == "" && content != "" {
+			if name == "apple:description" && result.Description == "" {
 				result.Description = content
 			}
-		}
-	}
-	if n.Type == html.ElementNode && n.Data == "script" && result.RuntimeSeconds == nil {
-		var scriptType string
-		for _, attr := range n.Attr {
-			if attr.Key == "type" {
-				scriptType = attr.Val
-				break
+		case "script":
+			if result.RuntimeSeconds != nil {
+				continue
+			}
+			var scriptType string
+			for _, attr := range n.Attr {
+				if attr.Key == "type" {
+					scriptType = attr.Val
+					break
+				}
+			}
+			if scriptType == "application/ld+json" {
+				if seconds := parseJSONLDDuration(nodeText(n)); seconds > 0 {
+					result.RuntimeSeconds = &seconds
+				}
 			}
 		}
-		if scriptType == "application/ld+json" {
-			if seconds := parseJSONLDDuration(nodeText(n)); seconds > 0 {
-				result.RuntimeSeconds = &seconds
-			}
-		}
-	}
-
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		extractPodcastMetadata(c, result)
 	}
 }
 
@@ -216,12 +168,8 @@ func parseJSONLDDuration(content string) int {
 func findDurationSeconds(data interface{}) int {
 	switch value := data.(type) {
 	case map[string]interface{}:
-		for key, child := range value {
-			if key == "duration" {
-				if seconds := parseDurationValue(child); seconds > 0 {
-					return seconds
-				}
-			}
+		if seconds := parseDurationValue(value["duration"]); seconds > 0 {
+			return seconds
 		}
 		for _, child := range value {
 			if seconds := findDurationSeconds(child); seconds > 0 {
@@ -301,36 +249,18 @@ func parseDurationString(duration string) int {
 
 func parseClockDuration(duration string) int {
 	parts := strings.Split(duration, ":")
-	if len(parts) == 2 {
-		minutes, okMinutes := parseClockPart(parts[0])
-		seconds, okSeconds := parseClockPart(parts[1])
-		if okMinutes && okSeconds {
-			return minutes*60 + seconds
-		}
-	}
-	if len(parts) == 3 {
-		hours, okHours := parseClockPart(parts[0])
-		minutes, okMinutes := parseClockPart(parts[1])
-		seconds, okSeconds := parseClockPart(parts[2])
-		if okHours && okMinutes && okSeconds {
-			return hours*3600 + minutes*60 + seconds
-		}
+	if len(parts) != 2 && len(parts) != 3 {
+		return 0
 	}
 
-	return 0
-}
-
-func parseClockPart(part string) (int, bool) {
-	trimmed := strings.TrimSpace(part)
-	if trimmed == "" {
-		return 0, false
+	seconds := 0
+	for _, part := range parts {
+		whole, _, _ := strings.Cut(strings.TrimSpace(part), ".")
+		value, err := strconv.Atoi(whole)
+		if err != nil {
+			return 0
+		}
+		seconds = seconds*60 + value
 	}
-	if idx := strings.Index(trimmed, "."); idx != -1 {
-		trimmed = trimmed[:idx]
-	}
-	value, err := strconv.Atoi(trimmed)
-	if err != nil {
-		return 0, false
-	}
-	return value, true
+	return seconds
 }
