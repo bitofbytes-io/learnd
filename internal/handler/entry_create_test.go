@@ -14,7 +14,7 @@ func TestBuildEntryViewMarksSafeSourceLinks(t *testing.T) {
 	entry := createTestEntry(uuid.New())
 	entry.SourceURL = "https://Example.com/path"
 
-	view := buildEntryView(entry, 1, false)
+	view := buildEntryView(entry, false)
 
 	if !view.HasSourceHref || view.SourceHref != "https://example.com/path" {
 		t.Fatalf("SourceHref = %q/%t, want safe link", view.SourceHref, view.HasSourceHref)
@@ -25,7 +25,7 @@ func TestBuildEntryViewLeavesUnsafeLegacyURLAsText(t *testing.T) {
 	entry := createTestEntry(uuid.New())
 	entry.SourceURL = "javascript:alert(1)"
 
-	view := buildEntryView(entry, 1, false)
+	view := buildEntryView(entry, false)
 
 	if view.HasSourceHref || view.SourceHref != "" {
 		t.Fatalf("SourceHref = %q/%t, want no safe link", view.SourceHref, view.HasSourceHref)
@@ -72,6 +72,9 @@ func TestCreateRerendersExistingDuplicates(t *testing.T) {
 	oldRow := strings.Index(body, `id="entry-`+older.ID.String()+`"`)
 	if newRow < 0 || oldRow < newRow {
 		t.Fatalf("Create() body should render the new row, then the duplicate: %s", body)
+	}
+	if got := strings.Count(body, "Duplicate x2"); got != 2 {
+		t.Errorf("Create() rendered %d duplicate badges, want both rows marked", got)
 	}
 	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != 1 {
 		t.Fatalf("Create() rendered %d OOB rows, want 1 (the older duplicate)", got)

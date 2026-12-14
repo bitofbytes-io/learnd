@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui/pages"
 	"github.com/drywaters/learnd/internal/ui/partials"
 	"github.com/drywaters/learnd/internal/urlutil"
@@ -15,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// EntryHandler handles entry CRUD operations
+// EntryHandler handles the dashboard and entry operations
 type EntryHandler struct {
 	entryRepo      EntryRepo
 	summaryEnabled bool
@@ -149,9 +150,8 @@ func (h *EntryHandler) EditPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entryView := buildEntryView(entry, getDuplicateCount(ctx, h.entryRepo, entry), h.summaryEnabled)
+	entryView := buildEntryView(entry, h.summaryEnabled)
 	returnTo := sanitizeReturnTo(r.URL.Query().Get("return_to"))
-	entryView.EditURL = entryEditURL(entry.ID.String(), returnTo)
 	// Tag suggestions are a convenience; the form still works without them.
 	tags, err := h.entryRepo.ListTags(ctx)
 	if err != nil {
@@ -247,12 +247,6 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("entry deleted", "entry_id", id)
 
-	// Get updated entry count
-	count, err := h.entryRepo.Count(ctx)
-	if err != nil {
-		count = 0
-	}
-
 	if redirectURL := htmxCurrentPath(r); redirectURL != "" {
 		w.Header().Set("HX-Redirect", redirectURL)
 		w.WriteHeader(http.StatusOK)
@@ -261,7 +255,11 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	h.htmxToast(w, "Entry deleted", &id, "")
 
-	// Render OOB swap for empty state (show if no entries left)
+	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{})
+	if err != nil {
+		count = 0
+	}
+
 	if err := partials.EmptyState(count == 0, true).Render(ctx, w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return

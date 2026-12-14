@@ -46,14 +46,14 @@ func matchingEntriesHeading(total int) string {
 	return fmt.Sprintf("%d matching entries", total)
 }
 
-func failedEntriesLabel(failed ui.FailedJobsView) string {
-	if failed.Entries == 1 {
+func failedEntriesLabel(failed int) string {
+	if failed == 1 {
 		return "1 entry failed to process"
 	}
-	return fmt.Sprintf("%d entries failed to process", failed.Entries)
+	return fmt.Sprintf("%d entries failed to process", failed)
 }
 
-func CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed ui.FailedJobsView, tags []string, totalEntries int, prefillURL string) templ.Component {
+func CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed int, tags []string, totalEntries int, prefillURL string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -171,7 +171,7 @@ func CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui
 // capped batch, so the banner stays until the backlog is drained. The wrapper is
 // always rendered, empty at zero, so row polling can refresh it out of band
 // (swapOOB) as jobs fail or are retried.
-func FailedJobsBanner(filter ui.DashboardFilter, failed ui.FailedJobsView, swapOOB bool) templ.Component {
+func FailedJobsBanner(filter ui.DashboardFilter, failed int, swapOOB bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -202,7 +202,7 @@ func FailedJobsBanner(filter ui.DashboardFilter, failed ui.FailedJobsView, swapO
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if failed.Entries > 0 {
+		if failed > 0 {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<div class=\"card p-4 mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3\" role=\"status\"><div class=\"flex items-center gap-2 text-sm min-w-0\" style=\"color: var(--color-ink);\"><span class=\"status-failed shrink-0\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

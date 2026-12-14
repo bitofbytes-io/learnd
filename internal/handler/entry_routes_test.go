@@ -95,7 +95,7 @@ func TestRetryFailed(t *testing.T) {
 func TestDeleteRerendersRemainingDuplicates(t *testing.T) {
 	deleted := createTestEntry(uuid.New())
 	remaining := []model.Entry{*createTestEntry(uuid.New()), *createTestEntry(uuid.New())}
-	mock := &mockEntryRepo{entry: deleted, duplicates: remaining, count: len(remaining)}
+	mock := &mockEntryRepo{entry: deleted, duplicates: remaining, filteredCount: len(remaining)}
 	req := httptest.NewRequest(http.MethodDelete, "/api/entries/"+deleted.ID.String(), nil)
 	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 

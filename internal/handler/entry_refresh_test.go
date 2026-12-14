@@ -29,9 +29,7 @@ func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
 			}
 			return 1, nil
 		},
-		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
-			return repository.FailedJobs{Enrichment: 1, Entries: 1}, nil
-		},
+		failedCount: 1,
 	}
 	router := setupTestHandler(mock, false)
 
@@ -72,7 +70,7 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 		method      string
 		path        string
 		currentURL  string
-		failed      repository.FailedJobs
+		failed      int
 		countErr    error
 		wantContain []string
 		wantAbsent  []string
@@ -80,7 +78,7 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 		{
 			name: "status polling shows the new count", method: http.MethodGet, path: statusPath,
 			currentURL:  "https://learnd.test/?page=2",
-			failed:      repository.FailedJobs{Enrichment: 2, Entries: 2},
+			failed:      2,
 			wantContain: []string{editLink, "2 entries failed to process", `hx-post="/api/entries/retry-failed"`, `href="/?status=failed"`},
 		},
 		{
@@ -90,7 +88,7 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 		{
 			name: "status keeps the failed filter link", method: http.MethodGet, path: statusPath,
 			currentURL:  "https://learnd.test/?status=failed",
-			failed:      repository.FailedJobs{Summary: 1, Entries: 1},
+			failed:      1,
 			wantContain: []string{"1 entry failed to process", `href="/"`, "Show all"},
 			wantAbsent:  []string{"Show failed"},
 		},
@@ -103,18 +101,15 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 			name: "refresh enrichment shows the remaining count", method: http.MethodPost,
 			path:        "/api/entries/" + id.String() + "/refresh-enrichment",
 			currentURL:  "https://learnd.test/?page=2",
-			failed:      repository.FailedJobs{Enrichment: 1, Entries: 1},
+			failed:      1,
 			wantContain: []string{editLink, "1 entry failed to process"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockEntryRepo{
-				entry:           entry,
-				countFilteredFn: func(context.Context, repository.ListOptions) (int, error) { return 1, nil },
-				countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
-					return tt.failed, tt.countErr
-				},
+				entry: entry, filteredCount: 1,
+				failedCount: tt.failed, failedCountErr: tt.countErr,
 			}
 			req := httptest.NewRequest(tt.method, tt.path, nil)
 			req.Header.Set("HX-Current-URL", tt.currentURL)

@@ -14,12 +14,10 @@ import (
 	"github.com/google/uuid"
 )
 
-func buildEntryView(entry *model.Entry, duplicateCount int, summaryEnabled bool) ui.EntryView {
+func buildEntryView(entry *model.Entry, summaryEnabled bool) ui.EntryView {
 	sourceHref, hasSourceHref := urlutil.SafeLinkURL(entry.SourceURL)
 	return ui.EntryView{
 		Entry:          *entry,
-		DuplicateCount: duplicateCount,
-		SwapOOB:        false,
 		SourceHref:     sourceHref,
 		HasSourceHref:  hasSourceHref,
 		SummaryEnabled: summaryEnabled,
@@ -34,24 +32,8 @@ func duplicateKey(entry *model.Entry) string {
 	return entry.SourceURL
 }
 
-// getDuplicateCount returns the number of entries sharing the same normalized URL.
-func getDuplicateCount(ctx context.Context, repo EntryRepo, entry *model.Entry) int {
-	if key := duplicateKey(entry); key != "" {
-		if count, err := repo.CountByNormalizedURL(ctx, key); err == nil && count > 0 {
-			return count
-		}
-	}
-	return 1
-}
-
-// buildEntryViews builds views for a page of entries, counting duplicates in
-// one query.
-func buildEntryViews(ctx context.Context, repo EntryRepo, entries []model.Entry, summaryEnabled bool) []ui.EntryView {
-	views := make([]ui.EntryView, 0, len(entries))
-	if len(entries) == 0 {
-		return views
-	}
-
+// buildEntryViews counts duplicates in one query for a dashboard page or a single row.
+func (h *EntryHandler) buildEntryViews(ctx context.Context, entries []model.Entry, returnTo string) []ui.EntryView {
 	keys := make([]string, 0, len(entries))
 	for i := range entries {
 		if key := duplicateKey(&entries[i]); key != "" {
@@ -59,28 +41,24 @@ func buildEntryViews(ctx context.Context, repo EntryRepo, entries []model.Entry,
 		}
 	}
 
-	counts := map[string]int{}
-	if len(keys) > 0 {
-		if fetched, err := repo.GetDuplicateCountsByNormalizedURL(ctx, keys); err == nil {
-			counts = fetched
-		}
+	counts, err := h.entryRepo.GetDuplicateCountsByNormalizedURL(ctx, keys)
+	if err != nil {
+		counts = nil
 	}
 
+	views := make([]ui.EntryView, len(entries))
 	for i := range entries {
-		duplicateCount := 1
-		if count := counts[duplicateKey(&entries[i])]; count > 0 {
-			duplicateCount = count
-		}
-		views = append(views, buildEntryView(&entries[i], duplicateCount, summaryEnabled))
+		entry := &entries[i]
+		views[i] = buildEntryView(entry, h.summaryEnabled)
+		views[i].DuplicateCount = max(1, counts[duplicateKey(entry)])
+		views[i].EditURL = entryEditURL(entry.ID.String(), returnTo)
 	}
-
 	return views
 }
 
 // renderRow writes the entry's row, keeping the dashboard page in its edit link.
 func (h *EntryHandler) renderRow(w http.ResponseWriter, r *http.Request, entry *model.Entry) {
-	entryView := buildEntryView(entry, getDuplicateCount(r.Context(), h.entryRepo, entry), h.summaryEnabled)
-	stampDashboardEntryViewFromRequest(r, &entryView)
+	entryView := h.buildEntryViews(r.Context(), []model.Entry{*entry}, dashboardReturnTo(r))[0]
 	if err := partials.EntryRow(entryView).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return
@@ -94,7 +72,7 @@ func (h *EntryHandler) renderFailedBanner(w http.ResponseWriter, r *http.Request
 	if parsed, err := url.Parse(dashboardReturnTo(r)); err == nil {
 		filter = parseDashboardFilter(parsed.Query())
 	}
-	failed := loadFailedJobs(r.Context(), h.entryRepo)
+	failed := h.failedEntryCount(r.Context())
 	if err := pages.FailedJobsBanner(filter, failed, true).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 	}
@@ -114,7 +92,8 @@ func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Reques
 		if duplicate.ID == skipID {
 			continue
 		}
-		duplicateView := buildEntryView(&duplicate, len(duplicates), h.summaryEnabled)
+		duplicateView := buildEntryView(&duplicate, h.summaryEnabled)
+		duplicateView.DuplicateCount = len(duplicates)
 		duplicateView.SwapOOB = true
 		if err := partials.EntryRow(duplicateView).Render(r.Context(), w); err != nil {
 			slog.Warn("response render stopped", "error", err)

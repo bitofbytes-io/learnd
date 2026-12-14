@@ -37,14 +37,14 @@ func matchingEntriesHeading(total int) string {
 	return fmt.Sprintf("%d matching entries", total)
 }
 
-func failedEntriesLabel(failed ui.FailedJobsView) string {
-	if failed.Entries == 1 {
+func failedEntriesLabel(failed int) string {
+	if failed == 1 {
 		return "1 entry failed to process"
 	}
-	return fmt.Sprintf("%d entries failed to process", failed.Entries)
+	return fmt.Sprintf("%d entries failed to process", failed)
 }
 
-templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed ui.FailedJobsView, tags []string, totalEntries int, prefillURL string) {
+templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed int, tags []string, totalEntries int, prefillURL string) {
 	@layout.Base("Capture - learnd") {
 		<div class="min-h-screen">
 			@components.CaptureHeader()
@@ -169,14 +169,14 @@ templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter u
 // capped batch, so the banner stays until the backlog is drained. The wrapper is
 // always rendered, empty at zero, so row polling can refresh it out of band
 // (swapOOB) as jobs fail or are retried.
-templ FailedJobsBanner(filter ui.DashboardFilter, failed ui.FailedJobsView, swapOOB bool) {
+templ FailedJobsBanner(filter ui.DashboardFilter, failed int, swapOOB bool) {
 	<div
 		id="failed-jobs-banner"
 		if swapOOB {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		if failed.Entries > 0 {
+		if failed > 0 {
 			<div
 				class="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
 				role="status"

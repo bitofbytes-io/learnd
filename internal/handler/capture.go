@@ -18,22 +18,8 @@ import (
 
 const dashboardPageSize = 20
 
-// CaptureHandler handles the main capture UI
-type CaptureHandler struct {
-	entryRepo      EntryRepo
-	summaryEnabled bool
-}
-
-// NewCaptureHandler creates a new CaptureHandler
-func NewCaptureHandler(entryRepo EntryRepo, summaryEnabled bool) *CaptureHandler {
-	return &CaptureHandler{
-		entryRepo:      entryRepo,
-		summaryEnabled: summaryEnabled,
-	}
-}
-
 // CapturePage renders the main capture page
-func (h *CaptureHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
+func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	page := parseDashboardPage(r)
 	filter := parseDashboardFilter(r.URL.Query())
@@ -60,13 +46,13 @@ func (h *CaptureHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entryViews := buildEntryViews(ctx, h.entryRepo, entries, h.summaryEnabled)
-	stampDashboardEditURLs(entryViews, dashboardPagePath(page, filter))
+	returnTo := dashboardPagePath(page, filter)
+	entryViews := h.buildEntryViews(ctx, entries, returnTo)
 	pagination := buildDashboardPagination(page, totalPages, filter)
 
 	if isDashboardEntriesRequest(r) {
 		// The filter form sends empty fields too; push the canonical URL instead.
-		w.Header().Set("HX-Push-Url", dashboardPagePath(page, filter))
+		w.Header().Set("HX-Push-Url", returnTo)
 		if err := pages.CaptureEntriesSection(entryViews, pagination, filter, totalEntries).Render(ctx, w); err != nil {
 			slog.Error("failed to render dashboard entries section", "handler", "CapturePage", "error", err)
 		}
@@ -85,7 +71,7 @@ func (h *CaptureHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 		filter.Tags = append(slices.Clip(tags), filter.Tag)
 	}
 
-	failed := loadFailedJobs(ctx, h.entryRepo)
+	failed := h.failedEntryCount(ctx)
 
 	prefillURL := sharedPrefillURL(r.URL.Query())
 
@@ -95,16 +81,14 @@ func (h *CaptureHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loadFailedJobs counts failed jobs for the dashboard banner. The banner is a
-// convenience; without it the dashboard still works, so an error yields an
-// empty view.
-func loadFailedJobs(ctx context.Context, repo EntryRepo) ui.FailedJobsView {
-	counts, err := repo.CountFailedJobs(ctx)
+// The banner covers the whole journal, regardless of the current filters.
+func (h *EntryHandler) failedEntryCount(ctx context.Context) int {
+	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{Failed: true})
 	if err != nil {
-		slog.Warn("failed to count failed jobs", "error", err)
-		return ui.FailedJobsView{}
+		slog.Warn("failed to count failed entries", "error", err)
+		return 0
 	}
-	return ui.FailedJobsView{Entries: counts.Entries, Enrichment: counts.Enrichment, Summary: counts.Summary}
+	return count
 }
 
 // sharedPrefillURL picks the URL to prefill from ?url= or, failing that, the
@@ -245,19 +229,6 @@ func dashboardPagePath(page int, filter ui.DashboardFilter) string {
 		return "/"
 	}
 	return "/?" + values.Encode()
-}
-
-func stampDashboardEditURL(entry *ui.EntryView, returnTo string) {
-	if entry == nil {
-		return
-	}
-	entry.EditURL = entryEditURL(entry.ID.String(), returnTo)
-}
-
-func stampDashboardEditURLs(entries []ui.EntryView, returnTo string) {
-	for i := range entries {
-		stampDashboardEditURL(&entries[i], returnTo)
-	}
 }
 
 func isDashboardEntriesRequest(r *http.Request) bool {
