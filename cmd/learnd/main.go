@@ -86,22 +86,15 @@ func run() error {
 	entryRepo := repository.NewEntryRepository(pool)
 	summaryCacheRepo := repository.NewSummaryCacheRepository(pool)
 
-	// Initialize enrichers
-	webEnricher := enricher.NewWebEnricher()
-	enrichRegistry := enricher.NewRegistry(webEnricher)
-
-	// Register YouTube enricher if API key is available
+	var providers []enricher.Enricher
 	if cfg.YouTubeAPIKey != "" {
-		youtubeEnricher := enricher.NewYouTubeEnricher(cfg.YouTubeAPIKey)
-		enrichRegistry.Register(youtubeEnricher)
+		providers = append(providers, enricher.NewYouTubeEnricher(cfg.YouTubeAPIKey))
 		slog.Info("YouTube enricher enabled")
 	} else {
 		slog.Warn("YouTube API key not configured, YouTube enrichment disabled")
 	}
-
-	// Register podcast enricher
-	podcastEnricher := enricher.NewPodcastEnricher()
-	enrichRegistry.Register(podcastEnricher)
+	providers = append(providers, enricher.NewPodcastEnricher())
+	enrichRegistry := enricher.NewRegistry(enricher.NewWebEnricher(), providers...)
 
 	// Initialize summarizer
 	var sum summarizer.Summarizer

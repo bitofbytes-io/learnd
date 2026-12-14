@@ -14,10 +14,7 @@ import (
 	"github.com/drywaters/learnd/internal/model"
 )
 
-// YouTube URL patterns
-var youtubePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/embed/)([a-zA-Z0-9_-]{11})`),
-}
+var youtubePattern = regexp.MustCompile(`(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/embed/)([a-zA-Z0-9_-]{11})`)
 
 const youtubeVideosEndpoint = "https://www.googleapis.com/youtube/v3/videos"
 
@@ -46,8 +43,6 @@ func NewYouTubeEnricher(apiKey string) *YouTubeEnricher {
 		client:   client,
 	}
 }
-
-func (e *YouTubeEnricher) Priority() int { return 10 }
 
 func (e *YouTubeEnricher) CanHandle(rawURL string) bool {
 	return extractVideoID(rawURL) != ""
@@ -126,10 +121,8 @@ func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 
 // extractVideoID extracts the video ID from various YouTube URL formats
 func extractVideoID(rawURL string) string {
-	for _, pattern := range youtubePatterns {
-		if matches := pattern.FindStringSubmatch(rawURL); len(matches) > 1 {
-			return matches[1]
-		}
+	if matches := youtubePattern.FindStringSubmatch(rawURL); len(matches) > 1 {
+		return matches[1]
 	}
 	return ""
 }
