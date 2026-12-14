@@ -111,7 +111,7 @@ func run() error {
 			slog.Warn("failed to initialize Gemini summarizer", "error", err)
 		} else {
 			sum = gemini
-			slog.Info("Gemini summarizer enabled", "model", sum.Model())
+			slog.Info("Gemini summarizer enabled", "model", gemini.Model())
 		}
 	} else {
 		slog.Warn("Gemini API key not configured, summarization disabled")

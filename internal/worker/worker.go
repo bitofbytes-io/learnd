@@ -186,7 +186,7 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 			return
 		}
 	}
-	input := summarizer.Input{SourceType: entry.SourceType, URL: entry.SourceURL}
+	input := summarizer.Input{SourceType: entry.SourceType}
 	if entry.Title != nil {
 		input.Title = *entry.Title
 	}

@@ -12,7 +12,6 @@ type Input struct {
 	Title       string
 	Description string
 	SourceType  model.SourceType
-	URL         string
 	Tag         string
 }
 
@@ -30,13 +29,4 @@ type Summarizer interface {
 	// Summarize generates a concise summary from the provided input
 	// Returns a 1-2 sentence summary suitable for learning logs
 	Summarize(ctx context.Context, input Input) (*Result, error)
-
-	// Provider returns the provider identifier (e.g., "gemini", "openai")
-	Provider() string
-
-	// Model returns the specific model being used
-	Model() string
-
-	// Version returns the implementation version for tracking changes
-	Version() string
 }
