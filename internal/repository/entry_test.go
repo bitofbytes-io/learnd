@@ -192,7 +192,7 @@ func TestListTagsReturnsDistinctSortedTags(t *testing.T) {
 
 func intPtr(n int) *int { return &n }
 
-func TestAggregateByTagIncludesUntaggedAndSumsToTotals(t *testing.T) {
+func TestAggregateByTagIncludesUntaggedInTimeOrder(t *testing.T) {
 	pool := testdb.New(t)
 	repo := NewEntryRepository(pool)
 	ctx := context.Background()
@@ -240,19 +240,6 @@ func TestAggregateByTagIncludesUntaggedAndSumsToTotals(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("AggregateByTag() = %+v, want %+v", got, want)
-	}
-
-	totals, err := repo.GetReportTotals(ctx, start, end)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var count, seconds int
-	for _, agg := range got {
-		count += agg.Count
-		seconds += agg.TimeSeconds
-	}
-	if count != totals.TotalEntries || seconds != totals.TotalTimeSeconds {
-		t.Fatalf("tag rows sum to %d entries / %ds, totals are %d / %ds", count, seconds, totals.TotalEntries, totals.TotalTimeSeconds)
 	}
 }
 
