@@ -110,8 +110,12 @@ func TestCapturePagePagination(t *testing.T) {
 func TestCapturePageKeepsPrefillOutOfNavigation(t *testing.T) {
 	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*createTestEntry(uuid.New())}}
 	rec := serveDashboard(t, mock, "/?page=2&text=Check+this+https://x.com/a", nil)
-	for _, want := range []string{`value="https://x.com/a"`, `href="/"`, `href="/?page=3"`, `return_to=%2F%3Fpage%3D2"`} {
-		if !strings.Contains(rec.Body.String(), want) {
+	body := rec.Body.String()
+	if !regexp.MustCompile(`<a\b[^>]*\shref="/"[^>]*>\s*Previous\s*</a>`).MatchString(body) {
+		t.Error(`missing Previous link with href="/"`)
+	}
+	for _, want := range []string{`value="https://x.com/a"`, `href="/?page=3"`, `return_to=%2F%3Fpage%3D2"`} {
+		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
