@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,81 +34,39 @@ func TestReportTypeDisplay(t *testing.T) {
 }
 
 func TestBuildTypeReport(t *testing.T) {
-	t.Run("formats display rows and totals", func(t *testing.T) {
-		aggs := []repository.TypeAggregation{
-			{Type: "youtube", Count: 2, TimeSeconds: 120},
-			{Type: "", Count: 3, TimeSeconds: 61},
-		}
-
-		report, totalEntries, totalTime := buildTypeReport(aggs)
-		if totalEntries != 5 {
-			t.Fatalf("totalEntries = %d, want 5", totalEntries)
-		}
-		if totalTime != 4 {
-			t.Fatalf("totalTime = %d, want 4", totalTime)
-		}
-		if len(report) != 2 {
-			t.Fatalf("len(report) = %d, want 2", len(report))
-		}
-
-		if report[0].Type != "youtube" || report[0].BadgeType != "youtube" || report[0].Count != 2 || report[0].Time != 2 {
-			t.Fatalf("first report row = %+v", report[0])
-		}
-		if report[1].Type != "No Type" || report[1].BadgeType != "other" || report[1].Count != 3 || report[1].Time != 2 {
-			t.Fatalf("second report row = %+v", report[1])
-		}
+	got := buildTypeReport([]repository.TypeAggregation{
+		{Type: "youtube", Count: 2, TimeSeconds: 120},
+		{Type: "", Count: 3, TimeSeconds: 61},
 	})
-
-	t.Run("rounds total after summing seconds", func(t *testing.T) {
-		aggs := []repository.TypeAggregation{
-			{Type: "article", Count: 1, TimeSeconds: 61},
-			{Type: "video", Count: 1, TimeSeconds: 61},
-		}
-
-		_, totalEntries, totalTime := buildTypeReport(aggs)
-		if totalEntries != 2 {
-			t.Fatalf("totalEntries = %d, want 2", totalEntries)
-		}
-		if totalTime != 3 {
-			t.Fatalf("totalTime = %d, want 3", totalTime)
-		}
-	})
+	want := []partials.TypeReport{
+		{Type: "youtube", BadgeType: "youtube", Count: 2, Time: 2},
+		{Type: "No Type", BadgeType: "other", Count: 3, Time: 2},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("buildTypeReport() = %+v, want %+v", got, want)
+	}
 }
 
 func TestBuildTagReport(t *testing.T) {
-	aggs := []repository.TagAggregation{
+	report, totalEntries, totalTime := buildTagReport([]repository.TagAggregation{
 		{Tag: "go", Count: 2, TimeSeconds: 61},
-		{Tag: "db", Count: 1, TimeSeconds: 61},
-		{Tag: "untimed", Count: 4, TimeSeconds: 0},
-	}
-
-	report, totalEntries, totalTime := buildTagReport(aggs)
-
-	if totalEntries != 7 {
-		t.Fatalf("totalEntries = %d, want 7", totalEntries)
-	}
-	// 122 seconds round up to 3 minutes; rounding each row first would give 4.
-	if totalTime != 3 {
-		t.Fatalf("totalTime = %d, want 3", totalTime)
-	}
-	want := []partials.TagReport{{Tag: "go", Count: 2, Time: 2}, {Tag: "db", Count: 1, Time: 2}, {Tag: "untimed", Count: 4, Time: 0}}
-	if len(report) != len(want) {
-		t.Fatalf("report = %+v, want %+v", report, want)
-	}
-	for i := range want {
-		if report[i] != want[i] {
-			t.Fatalf("report[%d] = %+v, want %+v", i, report[i], want[i])
-		}
-	}
-}
-
-func TestUniqueTagsSkipsUntagged(t *testing.T) {
-	report, _, _ := buildTagReport([]repository.TagAggregation{
-		{Tag: "go", Count: 2, TimeSeconds: 120},
-		{Tag: "", Count: 3, TimeSeconds: 60},
+		{Tag: "", Count: 1, TimeSeconds: 61},
+		{Tag: "untimed", Count: 4},
 	})
-	if got := uniqueTags(report); got != 1 {
-		t.Fatalf("uniqueTags() = %d, want 1", got)
+	want := []partials.TagReport{
+		{Tag: "go", Count: 2, Time: 2},
+		{Tag: "", Count: 1, Time: 2},
+		{Tag: "untimed", Count: 4},
+	}
+	if !slices.Equal(report, want) {
+		t.Fatalf("buildTagReport() = %+v, want %+v", report, want)
+	}
+	// 122 seconds round up to 3 minutes. Rounding each row first would give 4.
+	if totalEntries != 7 || totalTime != 3 {
+		t.Fatalf("totals = %d entries, %d min, want 7 entries, 3 min", totalEntries, totalTime)
+	}
+	if got := uniqueTags(report); got != 2 {
+		t.Fatalf("uniqueTags() = %d, want 2", got)
 	}
 }
 

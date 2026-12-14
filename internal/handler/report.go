@@ -127,15 +127,6 @@ func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get totals from database
-	totals, err := h.entryRepo.GetReportTotals(ctx, rng.Start, rng.End)
-	if err != nil {
-		slog.Error("failed to get report totals", "handler", "GetReport", "error", err)
-		http.Error(w, "Failed to get report", http.StatusInternalServerError)
-		return
-	}
-
-	// Get aggregations by tag from database
 	tagAggs, err := h.entryRepo.AggregateByTag(ctx, rng.Start, rng.End)
 	if err != nil {
 		slog.Error("failed to aggregate by tag", "handler", "GetReport", "error", err)
@@ -143,7 +134,6 @@ func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get aggregations by type from database
 	typeAggs, err := h.entryRepo.AggregateByType(ctx, rng.Start, rng.End)
 	if err != nil {
 		slog.Error("failed to aggregate by type", "handler", "GetReport", "error", err)
@@ -169,25 +159,19 @@ func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tagReport, totalTagEntries, totalTagTime := buildTagReport(tagAggs)
-	typeReport, totalTypeEntries, totalTypeTime := buildTypeReport(typeAggs)
-
+	tagReport, totalEntries, totalTime := buildTagReport(tagAggs)
 	data := partials.ReportData{
-		Start:            rng.StartDate,
-		End:              rng.EndDate,
-		TotalEntries:     totals.TotalEntries,
-		TotalTime:        minutesFromSeconds(totals.TotalTimeSeconds),
-		UniqueTags:       uniqueTags(tagReport),
-		TotalTagEntries:  totalTagEntries,
-		TotalTagTime:     totalTagTime,
-		TotalTypeEntries: totalTypeEntries,
-		TotalTypeTime:    totalTypeTime,
-		ByTag:            tagReport,
-		ByType:           typeReport,
-		ByWeek:           buildWeekReport(chartRange, weekAggs),
-		ByWeekTrimmed:    chartTrimmed,
-		DaysLearned:      daysLearned,
-		DaysThisMonth:    today.Day(),
+		Start:         rng.StartDate,
+		End:           rng.EndDate,
+		TotalEntries:  totalEntries,
+		TotalTime:     totalTime,
+		UniqueTags:    uniqueTags(tagReport),
+		ByTag:         tagReport,
+		ByType:        buildTypeReport(typeAggs),
+		ByWeek:        buildWeekReport(chartRange, weekAggs),
+		ByWeekTrimmed: chartTrimmed,
+		DaysLearned:   daysLearned,
+		DaysThisMonth: today.Day(),
 	}
 
 	slog.Info("report generated", "start", data.Start, "end", data.End, "total_entries", data.TotalEntries)

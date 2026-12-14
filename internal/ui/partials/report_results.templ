@@ -44,11 +44,7 @@ type ReportData struct {
 	End            string
 	TotalEntries   int
 	TotalTime      int // in minutes
-	TotalTagEntries  int
-	TotalTagTime     int // in minutes
-	TotalTypeEntries int
-	TotalTypeTime    int // in minutes
-	UniqueTags       int // distinct tags, not counting untagged entries
+	UniqueTags     int // distinct tags, not counting untagged entries
 	ByTag          []TagReport
 	ByType         []TypeReport
 	ByWeek         []WeekReport
@@ -180,71 +176,58 @@ templ weeklyChart(data ReportData) {
 	</div>
 }
 
-templ ReportResults(data ReportData) {
-	<div class="space-y-6">
-		<!-- Summary Stats -->
-		<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-			<div class="card p-4 text-center">
-				<div class="text-2xl font-display font-semibold" style="color: var(--color-ink);">
-					{ fmt.Sprintf("%d", data.TotalEntries) }
-				</div>
-				<div class="text-xs mt-1" style="color: var(--color-ink-lighter);">
-					Total Entries
-				</div>
+templ reportStatCard(label, value string) {
+	<div class="card p-4 text-center">
+		<div class="text-2xl font-display font-semibold" style="color: var(--color-ink);">{ value }</div>
+		<div class="text-xs mt-1" style="color: var(--color-ink-lighter);">{ label }</div>
+	</div>
+}
+
+templ reportColumns(count, minutes int) {
+	<div class="flex items-center gap-6 text-sm">
+		if minutes > 0 {
+			<div class="text-right w-28">
+				<span class="font-medium" style="color: var(--color-ink);">{ formatDuration(minutes) }</span>
 			</div>
-			<div class="card p-4 text-center">
-				<div class="text-2xl font-display font-semibold" style="color: var(--color-ink);">
-					{ formatDuration(data.TotalTime) }
-				</div>
-				<div class="text-xs mt-1" style="color: var(--color-ink-lighter);">
-					Time Tracked
-				</div>
-			</div>
-			<div class="card p-4 text-center">
-				<div class="text-2xl font-display font-semibold" style="color: var(--color-ink);">
-					{ fmt.Sprintf("%d", data.UniqueTags) }
-				</div>
-				<div class="text-xs mt-1" style="color: var(--color-ink-lighter);">
-					Unique Tags
-				</div>
-			</div>
-			<div class="card p-4 text-center">
-				<div class="text-2xl font-display font-semibold" style="color: var(--color-ink);">
-					{ fmt.Sprintf("%d", len(data.ByType)) }
-				</div>
-				<div class="text-xs mt-1" style="color: var(--color-ink-lighter);">
-					Content Types
+		}
+		<div class="text-right w-24">
+			<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", count) }</span>
+			<span style="color: var(--color-ink-lighter);"> entries</span>
+		</div>
+	</div>
+}
+
+templ reportBreakdown(title string, data ReportData) {
+	<div class="card overflow-hidden">
+		<div class="p-4 border-b" style="border-color: var(--color-warm-gray);">
+			<div class="flex items-center justify-between">
+				<h3 class="font-display font-medium" style="color: var(--color-ink);">{ title }</h3>
+				<div class="flex items-center gap-2 text-xs" style="color: var(--color-ink-lighter);">
+					<span class="uppercase tracking-wide">Total</span>
+					@reportColumns(data.TotalEntries, data.TotalTime)
 				</div>
 			</div>
 		</div>
+		<div class="divide-y" style="border-color: var(--color-warm-gray);">
+			{ children... }
+		</div>
+	</div>
+}
 
-		<!-- By Week -->
+templ ReportResults(data ReportData) {
+	<div class="space-y-6">
+		<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+			@reportStatCard("Total Entries", fmt.Sprint(data.TotalEntries))
+			@reportStatCard("Time Tracked", formatDuration(data.TotalTime))
+			@reportStatCard("Unique Tags", fmt.Sprint(data.UniqueTags))
+			@reportStatCard("Content Types", fmt.Sprint(len(data.ByType)))
+		</div>
+
 		@weeklyChart(data)
 
-	<!-- By Tag -->
-	if len(data.ByTag) > 0 {
-		<div class="card overflow-hidden">
-			<div class="p-4 border-b" style="border-color: var(--color-warm-gray);">
-				<div class="flex items-center justify-between">
-					<h3 class="font-display font-medium" style="color: var(--color-ink);">By Tag</h3>
-					<div class="flex items-center gap-2 text-xs" style="color: var(--color-ink-lighter);">
-						<span class="uppercase tracking-wide">Total</span>
-						<div class="flex items-center gap-6 text-sm">
-							if data.TotalTagTime > 0 {
-								<div class="text-right w-28">
-									<span class="font-medium" style="color: var(--color-ink);">{ formatDuration(data.TotalTagTime) }</span>
-								</div>
-							}
-							<div class="text-right w-24">
-								<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", data.TotalTagEntries) }</span>
-								<span style="color: var(--color-ink-lighter);"> entries</span>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-			{{ peakTagTime := maxTagTime(data.ByTag) }}
-			<div class="divide-y" style="border-color: var(--color-warm-gray);">
+		if len(data.ByTag) > 0 {
+			@reportBreakdown("By Tag", data) {
+				{{ peakTagTime := maxTagTime(data.ByTag) }}
 				for _, tag := range data.ByTag {
 					<div class="p-4">
 						<div class="flex items-center justify-between">
@@ -255,71 +238,28 @@ templ ReportResults(data ReportData) {
 									<a href={ templ.SafeURL(tagFilterURL(tag.Tag)) } class="tag truncate" title={ "Show entries tagged " + tag.Tag }>{ tag.Tag }</a>
 								}
 							</div>
-							<div class="flex items-center gap-6 text-sm">
-								if tag.Time > 0 {
-									<div class="text-right w-28">
-										<span class="font-medium" style="color: var(--color-ink);">{ formatDuration(tag.Time) }</span>
-									</div>
-								}
-								<div class="text-right w-24">
-									<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", tag.Count) }</span>
-									<span style="color: var(--color-ink-lighter);"> entries</span>
-								</div>
-							</div>
+							@reportColumns(tag.Count, tag.Time)
 						</div>
 						<div class="mt-2 h-1.5 rounded-full" aria-hidden="true" style="background: var(--color-warm-gray);">
 							<div class="h-full rounded-full" style={ tagBarStyle(tag.Time, peakTagTime) }></div>
 						</div>
 					</div>
 				}
-			</div>
-		</div>
-	}
+			}
+		}
 
-	<!-- By Type -->
-	if len(data.ByType) > 0 {
-		<div class="card overflow-hidden">
-			<div class="p-4 border-b" style="border-color: var(--color-warm-gray);">
-				<div class="flex items-center justify-between">
-					<h3 class="font-display font-medium" style="color: var(--color-ink);">By Type</h3>
-					<div class="flex items-center gap-2 text-xs" style="color: var(--color-ink-lighter);">
-						<span class="uppercase tracking-wide">Total</span>
-						<div class="flex items-center gap-6 text-sm">
-							if data.TotalTypeTime > 0 {
-								<div class="text-right w-28">
-									<span class="font-medium" style="color: var(--color-ink);">{ formatDuration(data.TotalTypeTime) }</span>
-								</div>
-							}
-							<div class="text-right w-24">
-								<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", data.TotalTypeEntries) }</span>
-								<span style="color: var(--color-ink-lighter);"> entries</span>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-			<div class="divide-y" style="border-color: var(--color-warm-gray);">
+		if len(data.ByType) > 0 {
+			@reportBreakdown("By Type", data) {
 				for _, typ := range data.ByType {
 					<div class="p-4 flex items-center justify-between">
 						<div class="flex items-center gap-3">
 							<span class={ "badge", fmt.Sprintf("badge-%s", typ.BadgeType) }>{ typ.Type }</span>
 						</div>
-						<div class="flex items-center gap-6 text-sm">
-							if typ.Time > 0 {
-								<div class="text-right w-28">
-									<span class="font-medium" style="color: var(--color-ink);">{ formatDuration(typ.Time) }</span>
-								</div>
-							}
-							<div class="text-right w-24">
-								<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", typ.Count) }</span>
-								<span style="color: var(--color-ink-lighter);"> entries</span>
-							</div>
-						</div>
+						@reportColumns(typ.Count, typ.Time)
 					</div>
 				}
-			</div>
-		</div>
-	}
+			}
+		}
 
 		<!-- Date Range Info -->
 		<div class="text-center text-xs" style="color: var(--color-ink-lighter);">

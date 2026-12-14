@@ -54,16 +54,16 @@ func buildWeekReport(rng reportRange, weekAggs []repository.WeekAggregation) []p
 	return weeks
 }
 
-// buildTagReport returns the tag rows plus their total entries and minutes.
+// buildTagReport returns the tag rows and the totals for the whole report.
 // Minutes are rounded once, after summing seconds.
 func buildTagReport(tagAggs []repository.TagAggregation) ([]partials.TagReport, int, int) {
 	tagReport := make([]partials.TagReport, 0, len(tagAggs))
-	totalTagEntries := 0
-	totalTagSeconds := 0
+	totalEntries := 0
+	totalSeconds := 0
 
 	for _, agg := range tagAggs {
-		totalTagEntries += agg.Count
-		totalTagSeconds += agg.TimeSeconds
+		totalEntries += agg.Count
+		totalSeconds += agg.TimeSeconds
 		tagReport = append(tagReport, partials.TagReport{
 			Tag:   agg.Tag,
 			Count: agg.Count,
@@ -71,7 +71,7 @@ func buildTagReport(tagAggs []repository.TagAggregation) ([]partials.TagReport, 
 		})
 	}
 
-	return tagReport, totalTagEntries, minutesFromSeconds(totalTagSeconds)
+	return tagReport, totalEntries, minutesFromSeconds(totalSeconds)
 }
 
 // uniqueTags counts the named tags; the untagged row has an empty Tag.
@@ -85,17 +85,9 @@ func uniqueTags(tagReport []partials.TagReport) int {
 	return n
 }
 
-// buildTypeReport returns the type rows plus their total entries and minutes.
-// Minutes are rounded once, after summing seconds.
-func buildTypeReport(typeAggs []repository.TypeAggregation) ([]partials.TypeReport, int, int) {
+func buildTypeReport(typeAggs []repository.TypeAggregation) []partials.TypeReport {
 	typeReport := make([]partials.TypeReport, 0, len(typeAggs))
-	totalTypeEntries := 0
-	totalTypeSeconds := 0
-
 	for _, agg := range typeAggs {
-		totalTypeEntries += agg.Count
-		totalTypeSeconds += agg.TimeSeconds
-
 		displayType, badgeType := reportTypeDisplay(agg.Type)
 		typeReport = append(typeReport, partials.TypeReport{
 			Type:      displayType,
@@ -105,7 +97,7 @@ func buildTypeReport(typeAggs []repository.TypeAggregation) ([]partials.TypeRepo
 		})
 	}
 
-	return typeReport, totalTypeEntries, minutesFromSeconds(totalTypeSeconds)
+	return typeReport
 }
 
 func reportTypeDisplay(rawType string) (displayType string, badgeType string) {

@@ -267,10 +267,11 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 
 func TestExportCSVPagesThroughEveryEntry(t *testing.T) {
 	h, pool := newReportTestHandler(t)
-	const total = 2345
+	// The newest entry is alone, then pairs share timestamps across both page boundaries.
+	const total = 2*csvPageSize + 2
 	_, err := pool.Exec(context.Background(), `
 		INSERT INTO entries (created_at, source_url, normalized_url)
-		SELECT TIMESTAMPTZ '2026-03-10 12:00:00Z' + make_interval(secs => n),
+		SELECT TIMESTAMPTZ '2026-03-10 12:00:00Z' + make_interval(secs => n / 2),
 		       'https://example.test/' || n, 'https://example.test/' || n
 		FROM generate_series(1, $1) AS n`, total)
 	if err != nil {
@@ -326,32 +327,5 @@ func TestReportsUseConfiguredTimeZoneDays(t *testing.T) {
 	}
 	if fmt.Sprint(records) != fmt.Sprint(want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
-	}
-}
-
-// LRN-9: entries sharing a created_at must not be skipped or repeated at a
-// page boundary.
-func TestExportCSVPagesThroughTiedTimestamps(t *testing.T) {
-	h, pool := newReportTestHandler(t)
-	const total = csvPageSize + 500
-	_, err := pool.Exec(context.Background(), `
-		INSERT INTO entries (created_at, source_url, normalized_url)
-		SELECT TIMESTAMPTZ '2026-03-10 16:00:00Z', 'https://example.test/' || n, 'https://example.test/' || n
-		FROM generate_series(1, $1) AS n`, total)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export?start=2026-03-10&end=2026-03-10"))
-
-	seen := make(map[string]bool, total)
-	for _, record := range records[1:] {
-		if seen[record[1]] {
-			t.Fatalf("URL %s exported twice", record[1])
-		}
-		seen[record[1]] = true
-	}
-	if len(seen) != total {
-		t.Fatalf("exported %d entries, want %d", len(seen), total)
 	}
 }
