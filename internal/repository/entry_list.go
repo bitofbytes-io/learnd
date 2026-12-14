@@ -80,7 +80,7 @@ func (r *EntryRepository) List(ctx context.Context, opts ListOptions) ([]model.E
 	}
 
 	where, args := opts.filter()
-	query := fmt.Sprintf(`SELECT %s FROM entries%s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
+	query := fmt.Sprintf(`SELECT %s FROM entries%s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d`,
 		entryColumns, where, len(args)+1, len(args)+2)
 
 	rows, err := r.pool.Query(ctx, query, append(args, opts.Limit, opts.Offset)...)
