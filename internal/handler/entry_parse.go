@@ -34,29 +34,21 @@ func parseTag(tagStr string) (*string, error) {
 	return &tag, nil
 }
 
-// parseTimeSpentMinutes parses a time spent value in minutes and returns seconds.
-// Returns nil if the input is empty, not a valid integer, or not positive.
-func parseTimeSpentMinutes(ts string) *int {
-	if ts == "" {
-		return nil
-	}
-	if v, err := strconv.Atoi(ts); err == nil && v > 0 {
-		seconds := v * 60
-		return &seconds
-	}
-	return nil
+// parseTimeSpentMinutes converts positive minutes to seconds.
+func parseTimeSpentMinutes(s string) *int {
+	return parsePositiveInt(s, 60)
 }
 
-// parseQuantity parses a quantity value and returns a pointer to the integer.
-// Returns nil if the input is empty, not a valid integer, or not positive.
-func parseQuantity(q string) *int {
-	if q == "" {
+func parseQuantity(s string) *int {
+	return parsePositiveInt(s, 1)
+}
+
+func parsePositiveInt(s string, multiplier int) *int {
+	v, err := strconv.Atoi(s)
+	if err != nil || v <= 0 {
 		return nil
 	}
-	if v, err := strconv.Atoi(q); err == nil && v > 0 {
-		return &v
-	}
-	return nil
+	return new(v * multiplier)
 }
 
 // parseOptionalString trims a string and returns a pointer if non-empty.
@@ -69,27 +61,12 @@ func parseOptionalString(s string) *string {
 	return &trimmed
 }
 
-// parseSourceType parses a source type string and returns a pointer.
-// Returns nil if the input is empty or not a valid source type.
 func parseSourceType(s string) *model.SourceType {
-	s = strings.TrimSpace(strings.ToLower(s))
-	if s == "" {
-		return nil
-	}
-	var st model.SourceType
-	switch s {
-	case "youtube":
-		st = model.SourceTypeYouTube
-	case "podcast":
-		st = model.SourceTypePodcast
-	case "article":
-		st = model.SourceTypeArticle
-	case "doc":
-		st = model.SourceTypeDoc
-	case "other":
-		st = model.SourceTypeOther
+	st := model.SourceType(strings.TrimSpace(strings.ToLower(s)))
+	switch st {
+	case model.SourceTypeYouTube, model.SourceTypePodcast, model.SourceTypeArticle, model.SourceTypeDoc, model.SourceTypeOther:
+		return &st
 	default:
 		return nil
 	}
-	return &st
 }

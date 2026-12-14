@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"fmt"
 	"html"
 	"math"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
@@ -22,73 +20,100 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestCapturePageUsesPageOffsetAndRendersPagination(t *testing.T) {
-	var gotOpts repository.ListOptions
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			gotOpts = opts
-			return []model.Entry{*createDashboardEntry("Page 2 Entry")}, nil
-		},
-		countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-			return 45, nil
-		},
-		getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-			return map[string]int{"https://example.com/page-2-entry": 1}, nil
-		},
+func serveDashboard(t *testing.T, mock *mockEntryRepo, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for name, value := range headers {
+		req.Header.Set(name, value)
 	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?page=2&url=https://prefill.test", nil)
 	rec := httptest.NewRecorder()
-
-	handler.CapturePage(rec, req)
-
+	NewCaptureHandler(mock, false).CapturePage(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
+		t.Fatalf("GET %s status = %d: %s", path, rec.Code, rec.Body)
 	}
-	if gotOpts.Limit != dashboardPageSize || gotOpts.Offset != dashboardPageSize {
-		t.Fatalf("CapturePage() list opts = %+v, want limit=%d offset=%d", gotOpts, dashboardPageSize, dashboardPageSize)
+	if len(mock.listCalls) != 1 {
+		t.Fatalf("List() called %d times, want 1", len(mock.listCalls))
 	}
+	return rec
+}
 
-	body := rec.Body.String()
-	for _, want := range []string{
-		`href="/"`,
-		`href="/?page=3"`,
-		`value="https://prefill.test"`,
-		"Page 2 Entry",
-		`href="/entries/`,
-		`return_to=%2F%3Fpage%3D2`,
+func TestCapturePageNavigation(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		headers  map[string]string
+		fullPage bool
+		pushURL  string
+	}{
+		{name: "full page", fullPage: true},
+		{
+			name:    "entries region",
+			headers: map[string]string{"HX-Request": "true", "HX-Target": "dashboard-entries-region"},
+			pushURL: "/?page=2&q=go",
+		},
+		{
+			name:     "boosted navigation",
+			headers:  map[string]string{"HX-Request": "true", "HX-Target": "dashboard-entries-region", "HX-Boosted": "true"},
+			fullPage: true,
+		},
 	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("CapturePage() body missing %q", want)
-		}
-	}
-	if got := strings.Count(body, "Page 2 of 3"); got != 2 {
-		t.Fatalf("CapturePage() page indicator count = %d, want 2", got)
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &mockEntryRepo{
+				count: 80, filteredCount: 25,
+				entries: []model.Entry{*createTestEntry(uuid.New())},
+			}
+			rec := serveDashboard(t, mock, "/?page=2&q=go&tag=&type=", tt.headers)
+			if got := rec.Header().Get("HX-Push-Url"); got != tt.pushURL {
+				t.Errorf("HX-Push-Url = %q, want %q", got, tt.pushURL)
+			}
+			if mock.listTagsCalled != tt.fullPage {
+				t.Errorf("ListTags() called = %t, want %t", mock.listTagsCalled, tt.fullPage)
+			}
+			body := rec.Body.String()
+			for _, fragment := range []string{`id="dashboard-entries-region"`, "25 matching entries", "Test Entry"} {
+				if !strings.Contains(body, fragment) {
+					t.Errorf("missing %q", fragment)
+				}
+			}
+			for _, fragment := range []string{"<html", "<main", `id="capture-form"`, `id="dashboard-filters"`} {
+				if strings.Contains(body, fragment) != tt.fullPage {
+					t.Errorf("expected %q present = %t", fragment, tt.fullPage)
+				}
+			}
+		})
 	}
 }
 
-func TestCapturePagePrefillsURLFromSharedText(t *testing.T) {
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			return nil, nil
-		},
-		countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-			return 0, nil
-		},
+func TestCapturePagePagination(t *testing.T) {
+	for _, tt := range []struct {
+		page          string
+		total, offset int
+		indicator     string
+	}{
+		{"nope", 0, 0, "Page 1 of 1"},
+		{"2", 45, dashboardPageSize, "Page 2 of 3"},
+		{"999", 21, dashboardPageSize, "Page 2 of 2"},
+		{strconv.Itoa(math.MaxInt), 21, dashboardPageSize, "Page 2 of 2"},
+	} {
+		t.Run(tt.page, func(t *testing.T) {
+			mock := &mockEntryRepo{filteredCount: tt.total}
+			rec := serveDashboard(t, mock, "/?page="+tt.page, nil)
+			if opts := mock.listCalls[0]; opts.Limit != dashboardPageSize || opts.Offset != tt.offset {
+				t.Errorf("List() limit/offset = %d/%d, want %d/%d", opts.Limit, opts.Offset, dashboardPageSize, tt.offset)
+			}
+			if !strings.Contains(rec.Body.String(), tt.indicator) {
+				t.Errorf("missing %q", tt.indicator)
+			}
+		})
 	}
+}
 
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?text=Check+this+https://x.com/a", nil)
-	rec := httptest.NewRecorder()
-
-	handler.CapturePage(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	if body := rec.Body.String(); !strings.Contains(body, `value="https://x.com/a"`) {
-		t.Fatalf("CapturePage() body missing shared URL prefill")
+func TestCapturePageKeepsPrefillOutOfNavigation(t *testing.T) {
+	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*createTestEntry(uuid.New())}}
+	rec := serveDashboard(t, mock, "/?page=2&text=Check+this+https://x.com/a", nil)
+	for _, want := range []string{`value="https://x.com/a"`, `href="/"`, `href="/?page=3"`, `return_to=%2F%3Fpage%3D2"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }
 
@@ -125,328 +150,80 @@ func TestSharedPrefillURL(t *testing.T) {
 	}
 }
 
-func TestCapturePagePaginationRequestRendersEntriesRegionOnly(t *testing.T) {
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			return []model.Entry{*createDashboardEntry("HTMX Entry")}, nil
-		},
-		countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-			return 25, nil
-		},
-		getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-			return map[string]int{"https://example.com/htmx-entry": 1}, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?page=2", nil)
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "dashboard-entries-region")
-	rec := httptest.NewRecorder()
-
-	handler.CapturePage(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `id="dashboard-entries-region"`) {
-		t.Fatalf("CapturePage() HTMX body missing entries region: %q", body)
-	}
-	if strings.Contains(body, "<html") || strings.Contains(body, "<main class=\"max-w-4xl") {
-		t.Fatalf("CapturePage() HTMX body should not include full page chrome: %q", body)
-	}
-}
-
-func TestCapturePageBoostedNavigationStillRendersFullPage(t *testing.T) {
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			return []model.Entry{*createDashboardEntry("Boosted Entry")}, nil
-		},
-		countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-			return 25, nil
-		},
-		getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-			return map[string]int{"https://example.com/boosted-entry": 1}, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Boosted", "true")
-	rec := httptest.NewRecorder()
-
-	handler.CapturePage(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	body := rec.Body.String()
-	for _, want := range []string{"<html", `id="capture-form"`, `id="dashboard-entries-region"`, "Boosted Entry"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("CapturePage() boosted body missing %q: %q", want, body)
-		}
-	}
-}
-
-func TestCapturePageClampsInvalidAndOutOfRangePages(t *testing.T) {
-	t.Run("invalid page falls back to first page", func(t *testing.T) {
-		var calls []repository.ListOptions
-		mock := &mockEntryRepo{
-			listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-				calls = append(calls, opts)
-				return nil, nil
-			},
-			countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-				return 0, nil
-			},
-		}
-
-		handler := NewCaptureHandler(mock, false)
-		req := httptest.NewRequest(http.MethodGet, "/?page=nope", nil)
-		rec := httptest.NewRecorder()
-		handler.CapturePage(rec, req)
-
-		if len(calls) != 1 {
-			t.Fatalf("CapturePage() list calls = %d, want 1", len(calls))
-		}
-		if calls[0].Offset != 0 {
-			t.Fatalf("CapturePage() offset = %d, want 0", calls[0].Offset)
-		}
-		body := rec.Body.String()
-		if !strings.Contains(body, "Page 1 of 1") {
-			t.Fatalf("CapturePage() body missing first-page indicator: %q", body)
-		}
-	})
-
-	t.Run("out of range page clamps to last page before listing", func(t *testing.T) {
-		var calls []repository.ListOptions
-		mock := &mockEntryRepo{
-			listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-				calls = append(calls, opts)
-				if opts.Offset == dashboardPageSize {
-					return []model.Entry{*createDashboardEntry("Last Page Entry")}, nil
-				}
-				return nil, nil
-			},
-			countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-				return 21, nil
-			},
-			getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-				return map[string]int{"https://example.com/last-page-entry": 1}, nil
-			},
-		}
-
-		handler := NewCaptureHandler(mock, false)
-		req := httptest.NewRequest(http.MethodGet, "/?page=999", nil)
-		rec := httptest.NewRecorder()
-		handler.CapturePage(rec, req)
-
-		if len(calls) != 1 {
-			t.Fatalf("CapturePage() list calls = %d, want 1", len(calls))
-		}
-		if calls[0].Offset != dashboardPageSize {
-			t.Fatalf("CapturePage() offset = %d, want %d", calls[0].Offset, dashboardPageSize)
-		}
-		body := rec.Body.String()
-		for _, want := range []string{"Page 2 of 2", `href="/"`, "Last Page Entry"} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("CapturePage() body missing %q", want)
-			}
-		}
-	})
-
-	t.Run("huge valid page does not overflow offset", func(t *testing.T) {
-		var calls []repository.ListOptions
-		mock := &mockEntryRepo{
-			listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-				calls = append(calls, opts)
-				if opts.Offset == dashboardPageSize {
-					return []model.Entry{*createDashboardEntry("Last Page Entry")}, nil
-				}
-				return nil, nil
-			},
-			countFilteredFn: func(_ context.Context, _ repository.ListOptions) (int, error) {
-				return 21, nil
-			},
-			getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-				return map[string]int{"https://example.com/last-page-entry": 1}, nil
-			},
-		}
-
-		handler := NewCaptureHandler(mock, false)
-		req := httptest.NewRequest(http.MethodGet, "/?page="+strconv.FormatInt(int64(math.MaxInt), 10), nil)
-		rec := httptest.NewRecorder()
-		handler.CapturePage(rec, req)
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
-		}
-		if len(calls) != 1 {
-			t.Fatalf("CapturePage() list calls = %d, want 1", len(calls))
-		}
-		if calls[0].Offset != dashboardPageSize {
-			t.Fatalf("CapturePage() offset = %d, want %d", calls[0].Offset, dashboardPageSize)
-		}
-		body := rec.Body.String()
-		for _, want := range []string{"Page 2 of 2", `href="/"`, "Last Page Entry"} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("CapturePage() body missing %q", want)
-			}
-		}
-	})
-}
-
 func TestCapturePageAppliesSearchAndFilters(t *testing.T) {
-	var listOpts, countOpts repository.ListOptions
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			listOpts = opts
-			return []model.Entry{*createDashboardEntry("Filtered Entry")}, nil
-		},
-		countFilteredFn: func(_ context.Context, opts repository.ListOptions) (int, error) {
-			countOpts = opts
-			return 45, nil
-		},
-		listTagsFn: func(_ context.Context) ([]string, error) {
-			return []string{"ai", "go"}, nil
-		},
-		getDuplicateCountsByNormalizedURL: func(_ context.Context, normalizedURLs []string) (map[string]int, error) {
-			return map[string]int{}, nil
-		},
+	entry := createTestEntry(uuid.New())
+	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*entry}}
+	rec := serveDashboard(t, mock, "/?q=+go+%26+rust+&tag=go&type=youtube&page=2", nil)
+	for name, opts := range map[string]repository.ListOptions{"List": mock.listCalls[0], "CountFiltered": mock.countOpts} {
+		checkParsed(t, name, "query", opts.Query, strPtr("go & rust"))
+		checkParsed(t, name, "tag", opts.Tag, strPtr("go"))
+		checkParsed(t, name, "source type", opts.SourceType, new(model.SourceTypeYouTube))
+	}
+	if got := mock.listCalls[0].Offset; got != dashboardPageSize {
+		t.Errorf("List() offset = %d, want %d", got, dashboardPageSize)
 	}
 
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?q=+go+%26+rust+&tag=go&type=youtube&page=2", nil)
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("CapturePage() status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	for name, opts := range map[string]repository.ListOptions{"List": listOpts, "CountFiltered": countOpts} {
-		if opts.Query == nil || *opts.Query != "go & rust" {
-			t.Fatalf("%s() query = %v, want %q", name, opts.Query, "go & rust")
-		}
-		if opts.Tag == nil || *opts.Tag != "go" {
-			t.Fatalf("%s() tag = %v, want go", name, opts.Tag)
-		}
-		if opts.SourceType == nil || *opts.SourceType != model.SourceTypeYouTube {
-			t.Fatalf("%s() source type = %v, want youtube", name, opts.SourceType)
-		}
-	}
-	if listOpts.Offset != dashboardPageSize {
-		t.Fatalf("List() offset = %d, want %d", listOpts.Offset, dashboardPageSize)
-	}
-
-	body := rec.Body.String()
 	for _, want := range []string{
 		`href="/?q=go+%26+rust&amp;tag=go&amp;type=youtube"`,
 		`href="/?page=3&amp;q=go+%26+rust&amp;tag=go&amp;type=youtube"`,
-		`return_to=%2F%3Fpage%3D2%26q%3Dgo%2B%2526%2Brust%26tag%3Dgo%26type%3Dyoutube`,
-		`name="q" value="go &amp; rust"`,
-		`<option value="go" selected>go</option>`,
-		`<option value="ai">ai</option>`,
-		`<option value="youtube" selected>YouTube</option>`,
-		`hx-sync="this:replace"`,
-		`<noscript><button type="submit"`,
-		"htmx:historyRestore",
-		"45 matching entries",
+		`href="/entries/` + entry.ID.String() + `/edit?return_to=` + url.QueryEscape("/?page=2&q=go+%26+rust&tag=go&type=youtube") + `"`,
 	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("CapturePage() body missing %q", want)
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %q", want)
 		}
 	}
 }
 
 func TestCapturePageIgnoresInvalidFilters(t *testing.T) {
-	var gotOpts repository.ListOptions
-	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			gotOpts = opts
-			return nil, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?q=++&tag=&type=movie", nil)
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	if gotOpts.Query != nil || gotOpts.Tag != nil || gotOpts.SourceType != nil {
-		t.Fatalf("CapturePage() list opts = %+v, want no filters", gotOpts)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "Recent Entries") || !strings.Contains(body, "No entries yet") {
-		t.Fatalf("CapturePage() should render the unfiltered dashboard: %q", body)
+	mock := &mockEntryRepo{}
+	serveDashboard(t, mock, "/?q=++&tag=&type=movie", nil)
+	for name, opts := range map[string]repository.ListOptions{"List": mock.listCalls[0], "CountFiltered": mock.countOpts} {
+		if opts.Query != nil || opts.Tag != nil || opts.SourceType != nil {
+			t.Errorf("%s() options = %+v, want no filters", name, opts)
+		}
 	}
 }
 
-func TestCapturePageFailedFilterAndBanner(t *testing.T) {
-	var listOpts, countOpts repository.ListOptions
+func TestCapturePageFailedFilter(t *testing.T) {
 	mock := &mockEntryRepo{
-		listFn: func(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-			listOpts = opts
-			return nil, nil
-		},
-		countFilteredFn: func(_ context.Context, opts repository.ListOptions) (int, error) {
-			countOpts = opts
-			return 3, nil
-		},
+		filteredCount: 3,
 		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
 			return repository.FailedJobs{Enrichment: 2, Summary: 2, Entries: 3}, nil
 		},
 	}
-
-	rec := httptest.NewRecorder()
-	NewCaptureHandler(mock, true).CapturePage(rec, httptest.NewRequest(http.MethodGet, "/?status=failed&tag=go", nil))
-
-	if !listOpts.Failed || !countOpts.Failed {
-		t.Fatalf("List/Count Failed = %t/%t, want true", listOpts.Failed, countOpts.Failed)
+	rec := serveDashboard(t, mock, "/?status=failed&tag=go", nil)
+	if !mock.listCalls[0].Failed || !mock.countOpts.Failed {
+		t.Error("expected failed filter on List and CountFiltered")
 	}
-	body := rec.Body.String()
-	for _, want := range []string{
-		"3 entries failed to process",
-		`hx-post="/api/entries/retry-failed"`,
-		`name="status" value="failed"`,
-		`href="/"`, // Show all
-		"3 matching entries",
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("CapturePage() body missing %q: %s", want, body)
-		}
-	}
-	if got := dashboardPagePath(2, parseDashboardFilter(url.Values{"status": {"failed"}})); got != "/?page=2&status=failed" {
-		t.Fatalf("dashboardPagePath = %q", got)
+	if !strings.Contains(rec.Body.String(), "retry-failed") {
+		t.Error("missing retry action for failed jobs")
 	}
 }
 
-func TestCapturePageHidesBannerWithoutFailures(t *testing.T) {
-	for name, mock := range map[string]*mockEntryRepo{
-		"none failed": {},
-		"count error": {countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
-			return repository.FailedJobs{}, errors.New("database error")
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			NewCaptureHandler(mock, false).CapturePage(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+func TestCapturePageIgnoresFailedJobCountError(t *testing.T) {
+	mock := &mockEntryRepo{
+		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
+			return repository.FailedJobs{Entries: 1}, errors.New("database error")
+		},
+	}
+	rec := serveDashboard(t, mock, "/", nil)
+	if strings.Contains(rec.Body.String(), "retry-failed") {
+		t.Error("unexpected retry action after count error")
+	}
+}
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("CapturePage() status = %d", rec.Code)
-			}
-			body := rec.Body.String()
-			if !strings.Contains(body, `id="failed-jobs-banner"`) {
-				t.Fatalf("CapturePage() missing the placeholder row polling refreshes: %s", body)
-			}
-			if strings.Contains(body, "retry-failed") || strings.Contains(body, "failed to process") {
-				t.Fatalf("CapturePage() rendered the failed banner: %s", body)
-			}
-			if !strings.Contains(body, `name="status" value=""`) {
-				t.Fatalf("CapturePage() missing empty status field: %s", body)
-			}
-		})
+func TestCapturePageKeepsUnknownTagButOnlySuggestsTagsInUse(t *testing.T) {
+	mock := &mockEntryRepo{
+		listTagsFn: func(context.Context) ([]string, error) { return []string{"ai", "go"}, nil },
+	}
+	rec := serveDashboard(t, mock, "/?tag=gone", nil)
+	for _, want := range []string{
+		`<option value="gone" selected>gone</option>`,
+		`<datalist id="tag-suggestions"><option value="ai"></option><option value="go"></option></datalist>`,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }
 
@@ -476,88 +253,6 @@ func TestStoredTagLinkRoundTripsThroughDashboardFilter(t *testing.T) {
 	}
 }
 
-func TestCapturePageFilteredEmptyStateOffersClear(t *testing.T) {
-	mock := &mockEntryRepo{}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?q=nothing", nil)
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	body := rec.Body.String()
-	for _, want := range []string{"0 matching entries", "No entries match.", `href="/"`} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("CapturePage() body missing %q", want)
-		}
-	}
-	if strings.Contains(body, "No entries yet") {
-		t.Fatal("CapturePage() filtered empty state should not invite capturing")
-	}
-}
-
-func TestCapturePageKeepsUnknownSelectedTag(t *testing.T) {
-	mock := &mockEntryRepo{
-		listTagsFn: func(_ context.Context) ([]string, error) {
-			return []string{"ai"}, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?tag=gone", nil)
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	if body := rec.Body.String(); !strings.Contains(body, `<option value="gone" selected>gone</option>`) {
-		t.Fatalf("CapturePage() body missing the selected tag option: %q", body)
-	}
-}
-
-func TestCapturePageSuggestsTagsInUse(t *testing.T) {
-	mock := &mockEntryRepo{
-		listTagsFn: func(_ context.Context) ([]string, error) {
-			return []string{"ai", "go"}, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?tag=gone", nil)
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	body := rec.Body.String()
-	want := `list="tag-suggestions"><datalist id="tag-suggestions"><option value="ai"></option><option value="go"></option></datalist>`
-	if !strings.Contains(body, want) {
-		t.Fatalf("CapturePage() body missing tag suggestions %q: %q", want, body)
-	}
-}
-
-func TestCapturePageEntriesRequestSkipsTagList(t *testing.T) {
-	mock := &mockEntryRepo{
-		listTagsFn: func(_ context.Context) ([]string, error) {
-			t.Fatal("ListTags() called for an entries-region request")
-			return nil, nil
-		},
-	}
-
-	handler := NewCaptureHandler(mock, false)
-	req := httptest.NewRequest(http.MethodGet, "/?q=go&tag=&type=", nil)
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "dashboard-entries-region")
-	rec := httptest.NewRecorder()
-	handler.CapturePage(rec, req)
-
-	if got := rec.Header().Get("HX-Push-Url"); got != "/?q=go" {
-		t.Fatalf("CapturePage() HX-Push-Url = %q, want %q", got, "/?q=go")
-	}
-	body := rec.Body.String()
-	if strings.Contains(body, `id="dashboard-filters"`) {
-		t.Fatalf("CapturePage() entries region should not re-render the filters: %q", body)
-	}
-	if !strings.Contains(body, "0 matching entries") {
-		t.Fatalf("CapturePage() entries region missing match count: %q", body)
-	}
-}
-
 func TestDashboardPagePath(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -568,6 +263,7 @@ func TestDashboardPagePath(t *testing.T) {
 		{name: "home", page: 1, want: "/"},
 		{name: "page only", page: 2, want: "/?page=2"},
 		{name: "filters on first page", page: 1, filter: ui.DashboardFilter{Query: "a b", Tag: "ai", SourceType: "doc"}, want: "/?q=a+b&tag=ai&type=doc"},
+		{name: "failed with page", page: 2, filter: ui.DashboardFilter{Failed: true}, want: "/?page=2&status=failed"},
 		{name: "filters with page", page: 3, filter: ui.DashboardFilter{Tag: "ai"}, want: "/?page=3&tag=ai"},
 	}
 	for _, tt := range tests {
@@ -576,19 +272,5 @@ func TestDashboardPagePath(t *testing.T) {
 				t.Fatalf("dashboardPagePath() = %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-func createDashboardEntry(title string) *model.Entry {
-	normalized := fmt.Sprintf("https://example.com/%s", strings.ToLower(strings.ReplaceAll(title, " ", "-")))
-	return &model.Entry{
-		ID:               uuid.New(),
-		CreatedAt:        time.Now(),
-		SourceURL:        normalized,
-		NormalizedURL:    normalized,
-		SourceType:       model.SourceTypeArticle,
-		Title:            &title,
-		EnrichmentStatus: model.StatusOK,
-		SummaryStatus:    model.StatusOK,
 	}
 }

@@ -15,12 +15,12 @@ import (
 	"github.com/google/uuid"
 )
 
-func intPtr(v int) *int                                  { return &v }
-func strPtr(v string) *string                            { return &v }
-func sourceTypePtr(v model.SourceType) *model.SourceType { return &v }
+func intPtr(v int) *int       { return &v }
+func strPtr(v string) *string { return &v }
 
 type mockEntryRepo struct {
 	entry      *model.Entry
+	entries    []model.Entry
 	getErr     error
 	updateErr  error
 	deleteErr  error
@@ -41,11 +41,13 @@ type mockEntryRepo struct {
 	includeSummaries    bool
 
 	// Dashboard tests also use this fake to inspect filters and pagination.
-	listFn                            func(context.Context, repository.ListOptions) ([]model.Entry, error)
-	countFilteredFn                   func(context.Context, repository.ListOptions) (int, error)
-	listTagsFn                        func(context.Context) ([]string, error)
-	getDuplicateCountsByNormalizedURL func(context.Context, []string) (map[string]int, error)
-	countFailedJobsFn                 func(context.Context) (repository.FailedJobs, error)
+	filteredCount     int
+	listCalls         []repository.ListOptions
+	countOpts         repository.ListOptions
+	listTagsCalled    bool
+	countFilteredFn   func(context.Context, repository.ListOptions) (int, error)
+	listTagsFn        func(context.Context) ([]string, error)
+	countFailedJobsFn func(context.Context) (repository.FailedJobs, error)
 }
 
 func (m *mockEntryRepo) GetByID(_ context.Context, id uuid.UUID) (*model.Entry, error) {
@@ -68,11 +70,9 @@ func (m *mockEntryRepo) Delete(_ context.Context, id uuid.UUID) error {
 	return m.deleteErr
 }
 
-func (m *mockEntryRepo) List(ctx context.Context, opts repository.ListOptions) ([]model.Entry, error) {
-	if m.listFn != nil {
-		return m.listFn(ctx, opts)
-	}
-	return nil, nil
+func (m *mockEntryRepo) List(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
+	m.listCalls = append(m.listCalls, opts)
+	return m.entries, nil
 }
 
 func (m *mockEntryRepo) Count(context.Context) (int, error) {
@@ -80,13 +80,15 @@ func (m *mockEntryRepo) Count(context.Context) (int, error) {
 }
 
 func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error) {
+	m.countOpts = opts
 	if m.countFilteredFn != nil {
 		return m.countFilteredFn(ctx, opts)
 	}
-	return 0, nil
+	return m.filteredCount, nil
 }
 
 func (m *mockEntryRepo) ListTags(ctx context.Context) ([]string, error) {
+	m.listTagsCalled = true
 	if m.listTagsFn != nil {
 		return m.listTagsFn(ctx)
 	}
@@ -102,10 +104,7 @@ func (m *mockEntryRepo) CountByNormalizedURL(context.Context, string) (int, erro
 	return max(1, len(m.duplicates)), nil
 }
 
-func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(ctx context.Context, urls []string) (map[string]int, error) {
-	if m.getDuplicateCountsByNormalizedURL != nil {
-		return m.getDuplicateCountsByNormalizedURL(ctx, urls)
-	}
+func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(context.Context, []string) (map[string]int, error) {
 	return nil, nil
 }
 

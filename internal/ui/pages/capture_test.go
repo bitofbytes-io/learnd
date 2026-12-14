@@ -53,6 +53,9 @@ func TestCapturePage(t *testing.T) {
 				`<div id="form-error"`,
 				`<div id="duplicate-warning"`,
 				`<form id="dashboard-filters" action="/" method="get" role="search"`,
+				`hx-sync="this:replace"`,
+				`<noscript><button type="submit"`,
+				"htmx:historyRestore",
 				`<div id="failed-jobs-banner"></div>`,
 				"Recent Entries",
 				"Page 1 of 1",
@@ -82,7 +85,7 @@ func TestCapturePage(t *testing.T) {
 		{
 			name: "filters keep their selections",
 			filter: ui.DashboardFilter{
-				Query:      "rust",
+				Query:      "go & rust",
 				Tag:        "go-lang",
 				SourceType: "article",
 				Tags:       []string{"ai", "go-lang"},
@@ -92,7 +95,7 @@ func TestCapturePage(t *testing.T) {
 			totalEntries: 1,
 			want: []string{
 				`<input type="hidden" name="status" value="">`,
-				`id="dashboard-search" name="q" value="rust"`,
+				`id="dashboard-search" name="q" value="go &amp; rust"`,
 				`<option value="">All tags</option>`,
 				`<option value="go-lang" selected>go-lang</option>`,
 				`<option value="ai">ai</option>`,
@@ -136,6 +139,7 @@ func TestCapturePage(t *testing.T) {
 			want: []string{
 				"1 entry failed to process",
 				`<input type="hidden" name="status" value="failed">`,
+				`<a href="/"`,
 				"Show all",
 				"1 matching entry",
 			},
@@ -195,9 +199,9 @@ func TestCaptureEntriesSectionIsTheSwapTarget(t *testing.T) {
 	assertRendered(t, body, []string{
 		`<div id="dashboard-entries-region">`,
 		`<div id="entry-list"`,
-		"Recent Entries",
-		"No entries yet. Start capturing!",
-	}, []string{"<html", "capture-form"})
+		`<span class="text-xs opacity-50">Previous</span>`,
+		`<span class="text-xs opacity-50">Next</span>`,
+	}, nil)
 	if got := strings.Count(body, "Page 1 of 1"); got != 2 {
 		t.Fatalf("pagination rendered %d times, want above and below the list: %s", got, body)
 	}
