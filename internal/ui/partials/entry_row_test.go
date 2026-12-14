@@ -11,42 +11,8 @@ import (
 )
 
 func TestEntryRowPollsStatusOnlyWhileWorkIsPending(t *testing.T) {
-	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-	render := func(enrichment model.ProcessingStatus) string {
-		t.Helper()
-		var b strings.Builder
-		view := ui.EntryView{Entry: model.Entry{ID: id, SourceURL: "https://example.test", EnrichmentStatus: enrichment, SummaryStatus: model.StatusOK}}
-		if err := EntryRow(view).Render(context.Background(), &b); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
+	id := uuid.New()
 	poll := []string{`hx-get="/entries/` + id.String() + `/status"`, `hx-trigger="every 5s"`, `hx-swap="outerHTML"`}
-
-	pending := render(model.StatusPending)
-	for _, want := range poll {
-		if !strings.Contains(pending, want) {
-			t.Fatalf("pending row missing %s: %s", want, pending)
-		}
-	}
-	if done := render(model.StatusOK); strings.Contains(done, poll[1]) {
-		t.Fatalf("finished row still polls: %s", done)
-	}
-}
-
-func TestEntryRowTagLinksToTagFilter(t *testing.T) {
-	tag := "go-lang"
-	view := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SourceURL: "https://example.test", Tag: &tag, EnrichmentStatus: model.StatusOK}}
-	var b strings.Builder
-	if err := EntryRow(view).Render(context.Background(), &b); err != nil {
-		t.Fatal(err)
-	}
-	if want := `<a href="/?tag=go-lang" class="tag hover:underline"`; !strings.Contains(b.String(), want) {
-		t.Fatalf("row missing tag filter link %s: %s", want, b.String())
-	}
-}
-
-func TestNeedsPolling(t *testing.T) {
 	tests := []struct {
 		name           string
 		enrichment     model.ProcessingStatus
@@ -68,12 +34,32 @@ func TestNeedsPolling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			entry := ui.EntryView{
-				Entry:          model.Entry{EnrichmentStatus: tt.enrichment, SummaryStatus: tt.summary},
+				Entry:          model.Entry{ID: id, EnrichmentStatus: tt.enrichment, SummaryStatus: tt.summary},
 				SummaryEnabled: tt.summaryEnabled,
 			}
-			if got := needsPolling(entry); got != tt.want {
-				t.Fatalf("needsPolling() = %t, want %t", got, tt.want)
+			var b strings.Builder
+			if err := EntryRow(entry).Render(t.Context(), &b); err != nil {
+				t.Fatal(err)
+			}
+			// Only inspect the row itself. Its action buttons also use hx-swap.
+			row, _, _ := strings.Cut(b.String(), ">")
+			for _, attr := range poll {
+				if strings.Contains(row, attr) != tt.want {
+					t.Errorf("expected %s present = %t in %s", attr, tt.want, row)
+				}
 			}
 		})
+	}
+}
+
+func TestEntryRowTagLinksToTagFilter(t *testing.T) {
+	tag := "go-lang"
+	view := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SourceURL: "https://example.test", Tag: &tag, EnrichmentStatus: model.StatusOK}}
+	var b strings.Builder
+	if err := EntryRow(view).Render(context.Background(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if want := `<a href="/?tag=go-lang" class="tag hover:underline"`; !strings.Contains(b.String(), want) {
+		t.Fatalf("row missing tag filter link %s: %s", want, b.String())
 	}
 }

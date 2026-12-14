@@ -40,7 +40,7 @@ func TestUpdate(t *testing.T) {
 				Title:            model.Some(strPtr("Updated Title")),
 				Description:      model.Some(strPtr("Updated Description")),
 				SummaryText:      model.Some(strPtr("Updated Summary")),
-				SourceType:       sourceTypePtr(model.SourceTypeYouTube),
+				SourceType:       new(model.SourceTypeYouTube),
 			},
 		},
 		{
@@ -55,7 +55,7 @@ func TestUpdate(t *testing.T) {
 		{
 			name: "case-insensitive source type",
 			form: url.Values{"source_type": {"PODCAST"}},
-			want: model.UpdateEntryInput{SourceType: sourceTypePtr(model.SourceTypePodcast)},
+			want: model.UpdateEntryInput{SourceType: new(model.SourceTypePodcast)},
 		},
 		{
 			name: "invalid source type is ignored",
