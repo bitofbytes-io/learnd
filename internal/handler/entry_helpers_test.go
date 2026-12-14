@@ -41,6 +41,7 @@ type mockEntryRepo struct {
 	includeSummaries    bool
 
 	// Dashboard tests also use this fake to inspect filters and pagination.
+	filteredCount     int
 	listCalls         []repository.ListOptions
 	countOpts         repository.ListOptions
 	listTagsCalled    bool
@@ -83,7 +84,7 @@ func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListO
 	if m.countFilteredFn != nil {
 		return m.countFilteredFn(ctx, opts)
 	}
-	return m.count, nil
+	return m.filteredCount, nil
 }
 
 func (m *mockEntryRepo) ListTags(ctx context.Context) ([]string, error) {

@@ -57,7 +57,10 @@ func TestCapturePageNavigation(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockEntryRepo{count: 25, entries: []model.Entry{*createTestEntry(uuid.New())}}
+			mock := &mockEntryRepo{
+				count: 80, filteredCount: 25,
+				entries: []model.Entry{*createTestEntry(uuid.New())},
+			}
 			rec := serveDashboard(t, mock, "/?page=2&q=go&tag=&type=", tt.headers)
 			if got := rec.Header().Get("HX-Push-Url"); got != tt.pushURL {
 				t.Errorf("HX-Push-Url = %q, want %q", got, tt.pushURL)
@@ -66,7 +69,7 @@ func TestCapturePageNavigation(t *testing.T) {
 				t.Errorf("ListTags() called = %t, want %t", mock.listTagsCalled, tt.fullPage)
 			}
 			body := rec.Body.String()
-			for _, fragment := range []string{`id="dashboard-entries-region"`, "Test Entry"} {
+			for _, fragment := range []string{`id="dashboard-entries-region"`, "25 matching entries", "Test Entry"} {
 				if !strings.Contains(body, fragment) {
 					t.Errorf("missing %q", fragment)
 				}
@@ -92,7 +95,7 @@ func TestCapturePagePagination(t *testing.T) {
 		{strconv.Itoa(math.MaxInt), 21, dashboardPageSize, "Page 2 of 2"},
 	} {
 		t.Run(tt.page, func(t *testing.T) {
-			mock := &mockEntryRepo{count: tt.total}
+			mock := &mockEntryRepo{filteredCount: tt.total}
 			rec := serveDashboard(t, mock, "/?page="+tt.page, nil)
 			if opts := mock.listCalls[0]; opts.Limit != dashboardPageSize || opts.Offset != tt.offset {
 				t.Errorf("List() limit/offset = %d/%d, want %d/%d", opts.Limit, opts.Offset, dashboardPageSize, tt.offset)
@@ -105,7 +108,7 @@ func TestCapturePagePagination(t *testing.T) {
 }
 
 func TestCapturePageKeepsPrefillOutOfNavigation(t *testing.T) {
-	mock := &mockEntryRepo{count: 45, entries: []model.Entry{*createTestEntry(uuid.New())}}
+	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*createTestEntry(uuid.New())}}
 	rec := serveDashboard(t, mock, "/?page=2&text=Check+this+https://x.com/a", nil)
 	for _, want := range []string{`value="https://x.com/a"`, `href="/"`, `href="/?page=3"`, `return_to=%2F%3Fpage%3D2"`} {
 		if !strings.Contains(rec.Body.String(), want) {
@@ -149,7 +152,7 @@ func TestSharedPrefillURL(t *testing.T) {
 
 func TestCapturePageAppliesSearchAndFilters(t *testing.T) {
 	entry := createTestEntry(uuid.New())
-	mock := &mockEntryRepo{count: 45, entries: []model.Entry{*entry}}
+	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*entry}}
 	rec := serveDashboard(t, mock, "/?q=+go+%26+rust+&tag=go&type=youtube&page=2", nil)
 	for name, opts := range map[string]repository.ListOptions{"List": mock.listCalls[0], "CountFiltered": mock.countOpts} {
 		checkParsed(t, name, "query", opts.Query, strPtr("go & rust"))
@@ -183,7 +186,7 @@ func TestCapturePageIgnoresInvalidFilters(t *testing.T) {
 
 func TestCapturePageFailedFilter(t *testing.T) {
 	mock := &mockEntryRepo{
-		count: 3,
+		filteredCount: 3,
 		countFailedJobsFn: func(context.Context) (repository.FailedJobs, error) {
 			return repository.FailedJobs{Enrichment: 2, Summary: 2, Entries: 3}, nil
 		},
