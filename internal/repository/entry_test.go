@@ -98,6 +98,27 @@ func TestListFiltersBySearchTagAndType(t *testing.T) {
 	}
 }
 
+func TestListPaginatesTiedTimestampsByDescendingID(t *testing.T) {
+	pool := testdb.New(t)
+	repo := NewEntryRepository(pool)
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO entries (id, created_at, source_url, normalized_url) VALUES
+		('00000000-0000-0000-0000-000000000001', now(), 'https://example.test/a', 'https://example.test/a'),
+		('00000000-0000-0000-0000-000000000002', now(), 'https://example.test/b', 'https://example.test/b')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for offset, want := range []string{"https://example.test/b", "https://example.test/a"} {
+		entries, err := repo.List(t.Context(), ListOptions{Limit: 1, Offset: offset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].SourceURL != want {
+			t.Fatalf("List(offset=%d) = %v, want one entry with URL %s", offset, entries, want)
+		}
+	}
+}
+
 func TestSearchFollowsEdits(t *testing.T) {
 	pool := testdb.New(t)
 	repo := NewEntryRepository(pool)
