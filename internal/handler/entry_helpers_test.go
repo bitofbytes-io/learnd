@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,11 +100,13 @@ func (m *mockEntryRepo) GetLatestByNormalizedURL(context.Context, string) (*repo
 	return nil, nil
 }
 
-func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(context.Context, []string) (map[string]int, error) {
+func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(_ context.Context, normalizedURLs []string) (map[string]int, error) {
 	m.duplicateCountCalls++
 	counts := make(map[string]int)
 	for _, entry := range m.duplicates {
-		counts[entry.NormalizedURL]++
+		if slices.Contains(normalizedURLs, entry.NormalizedURL) {
+			counts[entry.NormalizedURL]++
+		}
 	}
 	return counts, nil
 }
