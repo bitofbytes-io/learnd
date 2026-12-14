@@ -590,6 +590,18 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		}
 	})
 
+	t.Run("bulk retry skips a summary edited after failure", func(t *testing.T) {
+		pool := testdb.New(t)
+		repo := NewEntryRepository(pool)
+		id := seedFailed(t, pool, "ok", "failed")
+		edit(t, repo, id, func(in *model.UpdateEntryInput) { in.SummaryText = model.Some(&userText) })
+
+		got, err := repo.RetryFailedJobs(ctx, true)
+		if err != nil || got.Summary != 0 {
+			t.Fatalf("retry after edit = %+v %v, want no summaries requeued", got, err)
+		}
+	})
+
 	t.Run("unrelated edit keeps summary claim", func(t *testing.T) {
 		pool, repo, id := setup(t, true)
 		if _, err := pool.Exec(ctx, `UPDATE entries SET title = 'An article' WHERE id = $1`, id); err != nil {
