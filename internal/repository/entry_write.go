@@ -37,9 +37,9 @@ func (r *EntryRepository) Create(ctx context.Context, input *model.CreateEntryIn
 // Set keep their stored values. Enrichment keeps running after an edit;
 // CompleteEnrichment only fills fields that are still empty, so it cannot
 // overwrite the user's title, description, or source type. Changing the summary
-// text while a summary job is queued or running supersedes that job: it is
-// marked ok with the generated-summary provenance cleared, and its claim is
-// revoked so a late completion fails with ErrClaimLost. summary_force_refresh
+// text supersedes a queued, running, or failed summary job. Marking it ok
+// prevents bulk retry, clears generated-summary provenance, and revokes any
+// claim so a late completion fails with ErrClaimLost. summary_force_refresh
 // is left as is so an outstanding refresh stays recoverable (see
 // docs/worker-rollout.md).
 func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
@@ -57,7 +57,7 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 			set = append(set, field.column)
 		}
 	}
-	const summarySuperseded = `'summary_text' = ANY($10) AND summary_status IN ('pending', 'processing') AND summary_text IS DISTINCT FROM $8`
+	const summarySuperseded = `'summary_text' = ANY($10) AND summary_status IN ('pending', 'processing', 'failed') AND summary_text IS DISTINCT FROM $8`
 	query := fmt.Sprintf(`
 		UPDATE entries
 		SET tag = CASE WHEN 'tag' = ANY($10) THEN $2 ELSE tag END,
