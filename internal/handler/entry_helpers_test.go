@@ -35,6 +35,7 @@ type mockEntryRepo struct {
 	updateID            uuid.UUID
 	deletedID           uuid.UUID
 	resetEnrichmentID   uuid.UUID
+	resetSummaryID      uuid.UUID
 	duplicateCountCalls int
 	listedURL           string
 	includeSummaries    bool
@@ -117,7 +118,8 @@ func (m *mockEntryRepo) ResetEnrichment(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (m *mockEntryRepo) ResetSummary(context.Context, uuid.UUID) error {
+func (m *mockEntryRepo) ResetSummary(_ context.Context, id uuid.UUID) error {
+	m.resetSummaryID = id
 	return nil
 }
 

@@ -72,5 +72,8 @@ func TestRefreshSummaryReturnsOnlyToast(t *testing.T) {
 	mock := &mockEntryRepo{entry: createTestEntry(id)}
 	req := httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-summary", nil)
 	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	if mock.resetSummaryID != id {
+		t.Errorf("ResetSummary(%s), want %s", mock.resetSummaryID, id)
+	}
 	checkEditToast(t, mock, rec, "Summary queued")
 }
