@@ -286,7 +286,12 @@ func (h *EntryHandler) RefreshEnrichment(w http.ResponseWriter, r *http.Request)
 	}
 
 	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil || entry == nil {
+	if err != nil {
+		slog.Error("failed to get entry", "handler", "RefreshEnrichment", "id", id, "error", err)
+		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
+		return
+	}
+	if entry == nil {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
@@ -315,7 +320,12 @@ func (h *EntryHandler) RefreshSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil || entry == nil {
+	if err != nil {
+		slog.Error("failed to get entry", "handler", "RefreshSummary", "id", id, "error", err)
+		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
+		return
+	}
+	if entry == nil {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
@@ -358,7 +368,12 @@ func (h *EntryHandler) Status(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entry, err := h.entryRepo.GetByID(r.Context(), id)
-	if err != nil || entry == nil {
+	if err != nil {
+		slog.Error("failed to get entry", "handler", "Status", "id", id, "error", err)
+		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
+		return
+	}
+	if entry == nil {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
