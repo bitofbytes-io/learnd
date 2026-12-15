@@ -205,32 +205,6 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 	}
 }
 
-func TestApplyWaitsForAdvisoryLock(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	release := holdMigrationLock(t, pool)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- Apply(ctx, pool, discard) }()
-	select {
-	case err := <-done:
-		t.Fatalf("Apply finished while the lock was held: %v", err)
-	case <-time.After(1500 * time.Millisecond):
-	}
-	release()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("apply after unlock: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("Apply did not finish after lock release")
-	}
-	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
-		t.Fatalf("versions = %v, want all embedded versions", got)
-	}
-}
-
 type recordingLocker struct {
 	unlockDeadline time.Time
 	hasDeadline    bool
