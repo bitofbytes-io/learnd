@@ -16,6 +16,9 @@ func TestParse(t *testing.T) {
 		{"2026-12-16T10:04", "", "2026-12-16T15:04:00Z", ""},
 		{"2026-12-16T10:04:01", "", "2026-12-16T15:04:01Z", ""},
 		{"2026-12-16T10:04:01-08:00", "", "2026-12-16T18:04:01Z", ""},
+		{"2026-12-16T10:04:01.123456Z", "", "2026-12-16T10:04:01.123456Z", ""},
+		{"2026-12-16T10:04:01.123-08:00", "", "2026-12-16T18:04:01.123Z", ""},
+		{"2026-12-16T10:04:01.123+24:00", "", "", "invalid UTC offset"},
 		{"2026-03-08T02:30", "", "", "does not exist"},
 		{"2026-11-01T01:30", "", "", "occurs twice"},
 		{"2026-11-01T01:30", "-04:00", "2026-11-01T05:30:00Z", ""},
@@ -37,7 +40,7 @@ func TestParse(t *testing.T) {
 			}
 			got := ""
 			if when != nil {
-				got = when.Format(time.RFC3339)
+				got = when.Format(time.RFC3339Nano)
 			}
 			if got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
@@ -45,7 +48,7 @@ func TestParse(t *testing.T) {
 			if when != nil {
 				input, offset := FormatInput(when, loc)
 				reparsed, err := Parse(input, offset, loc)
-				if err != nil || !reparsed.Equal(*when) {
+				if err != nil || !reparsed.Equal(when.Truncate(time.Second)) {
 					t.Fatalf("edit changed the instant: %v, %v, %v", when, reparsed, err)
 				}
 			}

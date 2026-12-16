@@ -20,7 +20,7 @@ func Parse(raw, offset string, loc *time.Location) (*time.Time, error) {
 		}
 		return nil, nil
 	}
-	if offset == "" && (len(raw) == len("2006-01-02T15:04:05Z") || len(raw) == len("2006-01-02T15:04:05+00:00")) {
+	if offset == "" {
 		if t, err := time.Parse(time.RFC3339Nano, raw); err == nil && t.Year() >= 1 {
 			// Go's RFC3339 decoder permits +24:00 and +00:60; don't.
 			if strings.HasSuffix(raw, "Z") || validOffset(raw[len(raw)-6:]) {

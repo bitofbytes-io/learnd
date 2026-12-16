@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
@@ -153,7 +154,9 @@ func TestYouTubeImportAndActivityTimeThroughRouter(t *testing.T) {
 	rec := request(httptest.NewRequest(http.MethodGet, path, nil), true)
 	assertContent(rec, 200, "Watched/listened at,Created at", "2026-12-16T15:04:01Z")
 	records, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
-	if err != nil || len(records) != 4 || records[3][5] != "" {
+	if err != nil || len(records) != 4 || records[3][5] != "" ||
+		records[3][0] != "2026-12-16" || records[3][9] != "2026-12-16T15:04:01Z" ||
+		records[3][10] != entries[2].CreatedAt.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("unexpected imported report CSV: %q, %v", records, err)
 	}
 	assertContent(request(httptest.NewRequest(http.MethodGet, "/api/reports?start=2026-12-16&end=2026-12-16", nil), true), 200, "Total Entries", "No time tracked in this range.")

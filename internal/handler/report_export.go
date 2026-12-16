@@ -38,8 +38,17 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	extendDeadline()
 
-	// Fetch first page before writing headers to allow clean error response
-	entries, err := h.entryRepo.ListActivityBetween(ctx, rng.Start, rng.End, nil, csvPageSize)
+	// Freeze row contents and the editable activity-time order across pages.
+	snapshot, err := h.entryRepo.BeginActivitySnapshot(ctx)
+	if err != nil {
+		slog.Error("failed to start export snapshot", "handler", "ExportCSV", "error", err)
+		http.Error(w, "Failed to get entries", http.StatusInternalServerError)
+		return
+	}
+	defer snapshot.Close(ctx)
+
+	// Fetch first page before writing headers to allow clean error response.
+	entries, err := snapshot.ListActivityBetween(ctx, rng.Start, rng.End, nil, csvPageSize)
 	if err != nil {
 		slog.Error("failed to list entries", "handler", "ExportCSV", "error", err)
 		http.Error(w, "Failed to get entries", http.StatusInternalServerError)
@@ -129,7 +138,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		// Fetch the page after the last entry written
 		extendDeadline()
 		last := entries[len(entries)-1]
-		entries, err = h.entryRepo.ListActivityBetween(ctx, rng.Start, rng.End, &last, csvPageSize)
+		entries, err = snapshot.ListActivityBetween(ctx, rng.Start, rng.End, &last, csvPageSize)
 		if err != nil {
 			// Headers already sent, can only log and stop
 			slog.Error("failed to list entries", "handler", "ExportCSV", "after", last.ID, "error", err)

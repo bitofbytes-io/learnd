@@ -253,11 +253,19 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after"},
 	)
 
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO entries (created_at, occurred_at, source_url, normalized_url)
+		VALUES ('2026-04-01 16:00Z', '2026-03-11 14:03:05.123456Z',
+				'https://example.test/backdate', 'https://example.test/backdate')`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export?start=2026-03-10&end=2026-03-11"))
 
 	want := [][]string{
 		{"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary", "Watched/listened at", "Created at"},
 		{"2026-03-11", "https://example.test/newer", "Plain, with comma", "podcast", "db", "2", "", "", "", "", "2026-03-11T12:00:00-04:00"},
+		{"2026-03-11", "https://example.test/backdate", "", "other", "", "", "", "", "", "2026-03-11T10:03:05.123456-04:00", "2026-04-01T12:00:00-04:00"},
 		{"2026-03-10", "https://example.test/older", "'=HYPERLINK(\"x\")", "article", "go", "2", "", "'+1 note", "", "", "2026-03-10T12:00:00-04:00"},
 	}
 	if fmt.Sprint(records) != fmt.Sprint(want) {
@@ -294,6 +302,54 @@ func TestExportCSVPagesThroughEveryEntry(t *testing.T) {
 	}
 	if records[1][1] != fmt.Sprintf("https://example.test/%d", total) {
 		t.Fatalf("first row = %s, want newest entry first", records[1][1])
+	}
+}
+
+type csvWriterWithEdit struct {
+	*httptest.ResponseRecorder
+	edit func()
+}
+
+func (w *csvWriterWithEdit) Write(p []byte) (int, error) {
+	if w.edit != nil {
+		edit := w.edit
+		w.edit = nil
+		edit()
+	}
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestExportCSVSnapshotSurvivesActivityEdits(t *testing.T) {
+	h, pool := newReportTestHandler(t)
+	const total = csvPageSize + 2
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO entries (created_at, occurred_at, source_url, normalized_url)
+		SELECT TIMESTAMPTZ '2026-04-01 16:00Z',
+		       TIMESTAMPTZ '2026-03-10 12:00Z' + make_interval(secs => n),
+		       'https://example.test/' || n, 'https://example.test/' || n
+		FROM generate_series(1, $1) AS n`, total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &csvWriterWithEdit{ResponseRecorder: httptest.NewRecorder(), edit: func() {
+		// A previously read row moves behind the cursor; an unread row moves ahead.
+		_, err := pool.Exec(t.Context(), `
+			UPDATE entries SET occurred_at = CASE WHEN source_url = $1
+				THEN TIMESTAMPTZ '2026-03-10 11:59:59Z' ELSE TIMESTAMPTZ '2026-03-10 23:00Z' END
+			WHERE source_url IN ($1, 'https://example.test/1')`, fmt.Sprintf("https://example.test/%d", total))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}}
+	h.ExportCSV(writer, httptest.NewRequest(http.MethodGet, "/api/reports/export?start=2026-03-10&end=2026-03-10", nil))
+	records := readCSV(t, writer.ResponseRecorder)
+	if len(records) != total+1 {
+		t.Fatalf("got %d CSV rows, want %d", len(records), total+1)
+	}
+	for i, row := range records[1:] {
+		if want := fmt.Sprintf("https://example.test/%d", total-i); row[1] != want {
+			t.Fatalf("row %d = %s, want %s; an edit moved a row across the cursor", i, row[1], want)
+		}
 	}
 }
 

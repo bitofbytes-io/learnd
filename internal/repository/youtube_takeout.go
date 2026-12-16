@@ -20,6 +20,13 @@ type watchEventKey struct {
 	instant time.Time
 }
 
+// pgx encodes timestamptz at microsecond precision. Use the same instant
+// for the query, in-memory matching, and insertion, even when an archive
+// supplies fractions more precise than PostgreSQL can store.
+func storedWatchTime(instant time.Time) time.Time {
+	return instant.UTC().Truncate(time.Microsecond)
+}
+
 // ImportYouTubeHistory previews or atomically imports exact video + instant
 // events. Existing entries are not modified. A manual entry with an explicit
 // matching watch time counts as a duplicate; a creation timestamp alone does not.
@@ -39,7 +46,7 @@ func (r *EntryRepository) ImportYouTubeHistory(ctx context.Context, events []tak
 	times := make([]time.Time, 0, len(events))
 	for _, event := range events {
 		urls = append(urls, event.URL)
-		times = append(times, event.OccurredAt.UTC())
+		times = append(times, storedWatchTime(event.OccurredAt))
 	}
 	// Use an indexed join for past imports, including entries whose visible
 	// activity time was corrected; manual records may use short/alternate URLs.
@@ -61,7 +68,7 @@ func (r *EntryRepository) ImportYouTubeHistory(ctx context.Context, events []tak
 	var instant time.Time
 	_, err = pgx.ForEachRow(rows, []any{&source, &instant}, func() error {
 		if url, ok := takeout.CanonicalYouTubeURL(source); ok {
-			keys[watchEventKey{url, instant.UTC()}] = true
+			keys[watchEventKey{url, storedWatchTime(instant)}] = true
 		}
 		return nil
 	})
@@ -72,7 +79,7 @@ func (r *EntryRepository) ImportYouTubeHistory(ctx context.Context, events []tak
 	urls, times = urls[:0], times[:0]
 	titles := make([]string, 0, len(events))
 	for _, event := range events {
-		key := watchEventKey{event.URL, event.OccurredAt.UTC()}
+		key := watchEventKey{event.URL, storedWatchTime(event.OccurredAt)}
 		if keys[key] {
 			continue
 		}

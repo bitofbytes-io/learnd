@@ -276,9 +276,26 @@ templ editScript() {
 				// A refresh may have finished or failed since the editor opened.
 				// Omit untouched text so only an intentional edit can supersede it.
 				const summary = editForm.elements.namedItem('summary');
+				const activity = editForm.elements.namedItem('occurred_at');
+				const offset = editForm.elements.namedItem('occurred_at_offset');
+				const initialActivity = activity.value;
+				const initialOffset = offset.value;
+				activity.addEventListener('input', function() {
+					// A changed wall time needs its own offset only if ambiguous.
+					offset.value = activity.value === initialActivity ? initialOffset : '';
+				});
 				editForm.addEventListener('htmx:configRequest', function(evt) {
-					if (evt.detail.elt === editForm && summary.value === summary.defaultValue) {
+					if (evt.detail.elt !== editForm) {
+						return;
+					}
+					if (summary.value === summary.defaultValue) {
 						evt.detail.formData.delete('summary');
+					}
+					// A datetime picker displays whole seconds. Don't rewrite a
+					// stored timestamp, or supersede a concurrent edit, by accident.
+					if (activity.value === initialActivity && offset.value === initialOffset) {
+						evt.detail.formData.delete('occurred_at');
+						evt.detail.formData.delete('occurred_at_offset');
 					}
 				});
 				editForm.addEventListener('htmx:afterRequest', function(evt) {

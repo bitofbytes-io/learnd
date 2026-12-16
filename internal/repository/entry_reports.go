@@ -10,10 +10,30 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ActivitySnapshot reads every page of an export from the same version of
+// the journal, even if an entry's editable activity time changes mid-export.
+type ActivitySnapshot struct {
+	tx pgx.Tx
+}
+
+// BeginActivitySnapshot opens a read-only, repeatable-read transaction.
+func (r *EntryRepository) BeginActivitySnapshot(ctx context.Context) (*ActivitySnapshot, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	return &ActivitySnapshot{tx: tx}, nil
+}
+
+// Close releases the read-only transaction; no data needs to be committed.
+func (s *ActivitySnapshot) Close(ctx context.Context) {
+	_ = s.tx.Rollback(ctx)
+}
+
 // ListActivityBetween returns up to limit entries with activity in [start, end),
 // newest first, ordered by (activity time, id) so pages never skip or repeat an
 // entry. Pass the last entry of the previous page as after, or nil to start.
-func (r *EntryRepository) ListActivityBetween(ctx context.Context, start, end time.Time, after *model.Entry, limit int) ([]model.Entry, error) {
+func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end time.Time, after *model.Entry, limit int) ([]model.Entry, error) {
 	var afterActivityAt *time.Time
 	var afterID *uuid.UUID
 	if after != nil {
@@ -26,7 +46,7 @@ func (r *EntryRepository) ListActivityBetween(ctx context.Context, start, end ti
 		ORDER BY ` + activityTimeSQL + ` DESC, id DESC
 		LIMIT $5`
 
-	rows, err := r.pool.Query(ctx, query, start, end, afterActivityAt, afterID, limit)
+	rows, err := s.tx.Query(ctx, query, start, end, afterActivityAt, afterID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list entries: %w", err)
 	}
