@@ -46,7 +46,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							</div>
 							<div class="flex items-center">
 								<span class="font-medium w-20" style="color: var(--color-ink-light);">Created</span>
-								<span style="color: var(--color-ink);">{ ui.FormatDate(entry.CreatedAt) }</span>
+								<span style="color: var(--color-ink);">{ ui.FormatDate(entry.CreatedAt.In(entry.DisplayLocation())) }</span>
 							</div>
 							if entry.Domain != nil {
 								<div class="flex items-center">
@@ -71,6 +71,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							</h2>
 
 							<div class="space-y-4">
+								@activityTimeField(entry.OccurredAt, entry.DisplayLocation())
 								<div class="flex flex-col sm:flex-row gap-4">
 									<div class="flex-grow">
 										<label for="tag" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
@@ -275,9 +276,26 @@ templ editScript() {
 				// A refresh may have finished or failed since the editor opened.
 				// Omit untouched text so only an intentional edit can supersede it.
 				const summary = editForm.elements.namedItem('summary');
+				const activity = editForm.elements.namedItem('occurred_at');
+				const offset = editForm.elements.namedItem('occurred_at_offset');
+				const initialActivity = activity.value;
+				const initialOffset = offset.value;
+				activity.addEventListener('input', function() {
+					// A changed wall time needs its own offset only if ambiguous.
+					offset.value = activity.value === initialActivity ? initialOffset : '';
+				});
 				editForm.addEventListener('htmx:configRequest', function(evt) {
-					if (evt.detail.elt === editForm && summary.value === summary.defaultValue) {
+					if (evt.detail.elt !== editForm) {
+						return;
+					}
+					if (summary.value === summary.defaultValue) {
 						evt.detail.formData.delete('summary');
+					}
+					// A datetime picker displays whole seconds. Don't rewrite a
+					// stored timestamp, or supersede a concurrent edit, by accident.
+					if (activity.value === initialActivity && offset.value === initialOffset) {
+						evt.detail.formData.delete('occurred_at');
+						evt.detail.formData.delete('occurred_at_offset');
 					}
 				});
 				editForm.addEventListener('htmx:afterRequest', function(evt) {

@@ -30,9 +30,11 @@ const (
 
 // Entry represents a learning log entry
 type Entry struct {
-	ID        uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID               uuid.UUID
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	OccurredAt       *time.Time // optional watched/listened instant; never changes CreatedAt
+	YouTubeTakeoutAt *time.Time // original instant, retained for idempotent imports
 
 	// User input
 	SourceURL        string
@@ -67,8 +69,17 @@ type Entry struct {
 	SummaryGeneratedAt *time.Time
 }
 
+// ActivityTime is the watched/listened instant, falling back to when this entry was saved.
+func (e Entry) ActivityTime() time.Time {
+	if e.OccurredAt != nil {
+		return *e.OccurredAt
+	}
+	return e.CreatedAt
+}
+
 // CreateEntryInput represents input for creating a new entry
 type CreateEntryInput struct {
+	OccurredAt       *time.Time
 	SourceURL        string
 	NormalizedURL    string
 	Tag              *string
@@ -92,6 +103,7 @@ func Some[T any](v T) Optional[T] {
 // UpdateEntryInput represents input for updating an entry. Fields that are
 // not Set keep their stored values.
 type UpdateEntryInput struct {
+	OccurredAt       Optional[*time.Time]
 	Tag              Optional[*string]
 	TimeSpentSeconds Optional[*int]
 	Quantity         Optional[*int]

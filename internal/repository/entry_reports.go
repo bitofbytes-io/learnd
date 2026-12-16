@@ -10,23 +10,43 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ListCreatedBetween returns up to limit entries created in [start, end),
-// newest first, ordered by (created_at, id) so pages never skip or repeat an
+// ActivitySnapshot reads every page of an export from the same version of
+// the journal, even if an entry's editable activity time changes mid-export.
+type ActivitySnapshot struct {
+	tx pgx.Tx
+}
+
+// BeginActivitySnapshot opens a read-only, repeatable-read transaction.
+func (r *EntryRepository) BeginActivitySnapshot(ctx context.Context) (*ActivitySnapshot, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	return &ActivitySnapshot{tx: tx}, nil
+}
+
+// Close releases the read-only transaction; no data needs to be committed.
+func (s *ActivitySnapshot) Close(ctx context.Context) {
+	_ = s.tx.Rollback(ctx)
+}
+
+// ListActivityBetween returns up to limit entries with activity in [start, end),
+// newest first, ordered by (activity time, id) so pages never skip or repeat an
 // entry. Pass the last entry of the previous page as after, or nil to start.
-func (r *EntryRepository) ListCreatedBetween(ctx context.Context, start, end time.Time, after *model.Entry, limit int) ([]model.Entry, error) {
-	var afterCreatedAt *time.Time
+func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end time.Time, after *model.Entry, limit int) ([]model.Entry, error) {
+	var afterActivityAt *time.Time
 	var afterID *uuid.UUID
 	if after != nil {
-		afterCreatedAt, afterID = &after.CreatedAt, &after.ID
+		afterActivityAt, afterID = new(after.ActivityTime()), &after.ID
 	}
 
 	query := `SELECT ` + entryColumns + ` FROM entries
-		WHERE created_at >= $1 AND created_at < $2
-		  AND ($3::timestamptz IS NULL OR (created_at, id) < ($3, $4::uuid))
-		ORDER BY created_at DESC, id DESC
+		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
+		  AND ($3::timestamptz IS NULL OR (` + activityTimeSQL + `, id) < ($3, $4::uuid))
+		ORDER BY ` + activityTimeSQL + ` DESC, id DESC
 		LIMIT $5`
 
-	rows, err := r.pool.Query(ctx, query, start, end, afterCreatedAt, afterID, limit)
+	rows, err := s.tx.Query(ctx, query, start, end, afterActivityAt, afterID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list entries: %w", err)
 	}
@@ -50,14 +70,14 @@ type TypeAggregation struct {
 }
 
 // AggregateByTag returns entry counts and time aggregated by tag for entries
-// created in [start, end), longest time first. Each entry contributes to exactly
+// with activity in [start, end), longest time first. Each entry contributes to exactly
 // one row, including the empty Tag row for untagged entries, so summing
 // the rows gives the report totals.
 func (r *EntryRepository) AggregateByTag(ctx context.Context, start, end time.Time) ([]TagAggregation, error) {
 	query := `
-		SELECT COALESCE(tag, ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, runtime_seconds, 0)), 0)::int
+		SELECT COALESCE(tag, ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
 		FROM entries
-		WHERE created_at >= $1 AND created_at < $2
+		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		GROUP BY COALESCE(tag, '')
 		ORDER BY 3 DESC, 2 DESC, 1
 	`
@@ -74,12 +94,12 @@ func (r *EntryRepository) AggregateByTag(ctx context.Context, start, end time.Ti
 }
 
 // AggregateByType returns entry counts and time aggregated by source type for
-// entries created in [start, end)
+// entries with activity in [start, end)
 func (r *EntryRepository) AggregateByType(ctx context.Context, start, end time.Time) ([]TypeAggregation, error) {
 	query := `
-		SELECT COALESCE(NULLIF(BTRIM(source_type), ''), ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, runtime_seconds, 0)), 0)::int
+		SELECT COALESCE(NULLIF(BTRIM(source_type), ''), ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
 		FROM entries
-		WHERE created_at >= $1 AND created_at < $2
+		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		GROUP BY COALESCE(NULLIF(BTRIM(source_type), ''), '')
 		ORDER BY COUNT(*) DESC
 	`
@@ -103,14 +123,14 @@ type WeekAggregation struct {
 }
 
 // AggregateByWeek returns entry counts and time per Monday-start week, in
-// the IANA zone tz, for entries created in [start, end). Weeks without
+// the IANA zone tz, for entries with activity in [start, end). Weeks without
 // entries are omitted.
 func (r *EntryRepository) AggregateByWeek(ctx context.Context, start, end time.Time, tz string) ([]WeekAggregation, error) {
 	query := `
-		SELECT date_trunc('week', created_at AT TIME ZONE $3)::date AS week, COUNT(*),
-		       COALESCE(SUM(COALESCE(time_spent_seconds, runtime_seconds, 0)), 0)::int
+		SELECT date_trunc('week', ` + activityTimeSQL + ` AT TIME ZONE $3)::date AS week, COUNT(*),
+		       COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
 		FROM entries
-		WHERE created_at >= $1 AND created_at < $2
+		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		GROUP BY week
 		ORDER BY week
 	`
@@ -127,12 +147,12 @@ func (r *EntryRepository) AggregateByWeek(ctx context.Context, start, end time.T
 }
 
 // CountActiveDays returns how many calendar days, in the IANA zone tz, have
-// at least one entry created in [start, end)
+// at least one entry with activity in [start, end)
 func (r *EntryRepository) CountActiveDays(ctx context.Context, start, end time.Time, tz string) (int, error) {
 	query := `
-		SELECT COUNT(DISTINCT (created_at AT TIME ZONE $3)::date)
+		SELECT COUNT(DISTINCT (` + activityTimeSQL + ` AT TIME ZONE $3)::date)
 		FROM entries
-		WHERE created_at >= $1 AND created_at < $2
+		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 	`
 
 	var days int

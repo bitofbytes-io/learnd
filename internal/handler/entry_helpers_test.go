@@ -149,7 +149,7 @@ func createTestEntry(id uuid.UUID) *model.Entry {
 }
 
 func setupTestHandler(repo EntryRepo, summaryEnabled bool) *chi.Mux {
-	handler := NewEntryHandler(repo, summaryEnabled)
+	handler := NewEntryHandler(repo, summaryEnabled, time.UTC)
 	r := chi.NewRouter()
 	r.Post("/api/entries", handler.Create)
 	r.Put("/api/entries/{id}", handler.Update)

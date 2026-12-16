@@ -79,7 +79,7 @@ func (s *Server) Router() http.Handler {
 		r.Use(middleware.Auth(s.cfg.APIToken, s.cfg.SecureCookies))
 
 		// Entries
-		entryHandler := handler.NewEntryHandler(s.entryRepo, s.summaryEnabled)
+		entryHandler := handler.NewEntryHandler(s.entryRepo, s.summaryEnabled, s.cfg.Location)
 		r.Get("/", entryHandler.CapturePage)
 		r.Post("/api/entries", entryHandler.Create)
 		r.Put("/api/entries/{id}", entryHandler.Update)
@@ -89,6 +89,11 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/entries/{id}/refresh-summary", entryHandler.RefreshSummary)
 		r.Get("/entries/{id}/status", entryHandler.Status)
 		r.Get("/entries/{id}/edit", entryHandler.EditPage)
+
+		// YouTube Takeout uploads come through the same authenticated routes.
+		importHandler := handler.NewYouTubeImportHandler(s.entryRepo, s.cfg.APIToken, s.cfg.Location)
+		r.Get("/imports/youtube", importHandler.Page)
+		r.Post("/imports/youtube", importHandler.Submit)
 
 		// Report handler
 		reportHandler := handler.NewReportHandler(s.entryRepo, s.cfg.Location)

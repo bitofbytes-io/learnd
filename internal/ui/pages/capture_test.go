@@ -3,6 +3,7 @@ package pages
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/ui"
@@ -170,7 +171,7 @@ func TestCapturePage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body := renderPage(t, CapturePage(tt.entries, tt.pagination, tt.filter, tt.failed, tt.tags, tt.totalEntries, tt.prefillURL))
+			body := renderPage(t, CapturePage(tt.entries, tt.pagination, tt.filter, tt.failed, tt.tags, tt.totalEntries, tt.prefillURL, time.UTC))
 			assertRendered(t, body, tt.want, tt.absent)
 		})
 	}

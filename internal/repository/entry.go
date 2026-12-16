@@ -19,10 +19,12 @@ func NewEntryRepository(pool *pgxpool.Pool) *EntryRepository {
 }
 
 // entryColumns lists the entry columns in the order scanEntry reads them.
+const activityTimeSQL = `COALESCE(occurred_at, created_at)`
+
 const entryColumns = `id, created_at, updated_at, source_url, normalized_url, tag, time_spent_seconds, quantity, notes,
 	canonical_url, domain, source_type, title, description, published_at, runtime_seconds, metadata_json,
 	enrichment_status, enrichment_error, enriched_at,
-	summary_text, summary_status, summary_error, summary_provider, summary_model, summary_version, summary_generated_at`
+	summary_text, summary_status, summary_error, summary_provider, summary_model, summary_version, summary_generated_at, occurred_at, youtube_takeout_at`
 
 // scanEntry scans one row selected with entryColumns.
 func scanEntry(row pgx.Row) (*model.Entry, error) {
@@ -34,7 +36,7 @@ func scanEntry(row pgx.Row) (*model.Entry, error) {
 		&entry.PublishedAt, &entry.RuntimeSeconds, &entry.MetadataJSON,
 		&entry.EnrichmentStatus, &entry.EnrichmentError, &entry.EnrichedAt,
 		&entry.SummaryText, &entry.SummaryStatus, &entry.SummaryError,
-		&entry.SummaryProvider, &entry.SummaryModel, &entry.SummaryVersion, &entry.SummaryGeneratedAt,
+		&entry.SummaryProvider, &entry.SummaryModel, &entry.SummaryVersion, &entry.SummaryGeneratedAt, &entry.OccurredAt, &entry.YouTubeTakeoutAt,
 	)
 	if err != nil {
 		return nil, err

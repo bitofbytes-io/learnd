@@ -75,7 +75,7 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 
 	prefillURL := sharedPrefillURL(r.URL.Query())
 
-	if err := pages.CapturePage(entryViews, pagination, filter, failed, tags, totalEntries, prefillURL).Render(ctx, w); err != nil {
+	if err := pages.CapturePage(entryViews, pagination, filter, failed, tags, totalEntries, prefillURL, h.loc).Render(ctx, w); err != nil {
 		// Log only - response may already be partially written, can't send clean http.Error
 		slog.Error("failed to render page", "handler", "CapturePage", "error", err)
 	}

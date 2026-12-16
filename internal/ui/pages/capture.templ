@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/ui"
@@ -44,12 +45,15 @@ func failedEntriesLabel(failed int) string {
 	return fmt.Sprintf("%d entries failed to process", failed)
 }
 
-templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed int, tags []string, totalEntries int, prefillURL string) {
+templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, failed int, tags []string, totalEntries int, prefillURL string, loc *time.Location) {
 	@layout.Base("Capture - learnd") {
 		<div class="min-h-screen">
 			@components.CaptureHeader()
 
 			<main class="max-w-4xl mx-auto px-4 py-8">
+				<div class="mb-4 text-right">
+					<a href="/imports/youtube" hx-boost="false" class="text-sm hover:underline" style="color: var(--color-accent);">Import YouTube watch history</a>
+				</div>
 				<!-- Capture Form -->
 				<div class="card p-6 md:p-8 mb-8">
 					<form
@@ -98,6 +102,8 @@ templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter u
 
 						<div id="form-error" class="mb-4"></div>
 						<div id="duplicate-warning" class="mb-4"></div>
+
+						@activityTimeField(nil, loc)
 
 						<!-- Optional Fields Row -->
 						<div class="flex flex-col sm:flex-row gap-4 mb-6">
