@@ -91,9 +91,10 @@ func (p *historyParser) tag(t html.Token) {
 	// None of these elements represents visible activity in a Takeout export.
 	if p.ignoredTag != "" {
 		if t.Data == p.ignoredTag {
-			if t.Type == html.StartTagToken {
+			switch t.Type {
+			case html.StartTagToken:
 				p.ignoredDepth++
-			} else if t.Type == html.EndTagToken {
+			case html.EndTagToken:
 				p.ignoredDepth--
 				if p.ignoredDepth == 0 {
 					p.ignoredTag = ""
@@ -142,9 +143,10 @@ func (p *historyParser) tag(t html.Token) {
 	}
 	switch t.Data {
 	case "a":
-		if t.Type == html.StartTagToken {
+		switch t.Type {
+		case html.StartTagToken:
 			p.row.startLink(attr(t, "href"))
-		} else if t.Type == html.EndTagToken {
+		case html.EndTagToken:
 			p.row.endLink()
 		}
 	case "br", "p", "li":
@@ -307,7 +309,9 @@ func CanonicalYouTubeURL(raw string) (string, bool) {
 		return "", false
 	}
 	for _, c := range id {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
+		default:
 			return "", false
 		}
 	}
@@ -357,7 +361,7 @@ func parseHistoryTime(text string) time.Time {
 
 func explicitZoneOffset(label string) (int, bool) {
 	// Some English exports spell out the offset, e.g. GMT+05:30 or GMT-4.
-	if !(strings.HasPrefix(label, "GMT") || strings.HasPrefix(label, "UTC")) || len(label) < 5 {
+	if len(label) < 5 || (!strings.HasPrefix(label, "GMT") && !strings.HasPrefix(label, "UTC")) {
 		return 0, false
 	}
 	sign := label[3]

@@ -44,53 +44,22 @@ func (h *YouTubeImportHandler) Page(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *YouTubeImportHandler) Submit(w http.ResponseWriter, r *http.Request) {
-	// Bound the whole request and keep the HTML in memory, not on disk.
-	r.Body = http.MaxBytesReader(w, r.Body, maxTakeoutUpload+(1<<20))
-	if err := r.ParseMultipartForm(maxTakeoutUpload + (1 << 20)); err != nil {
-		var sizeErr *http.MaxBytesError
-		if errors.As(err, &sizeErr) {
-			h.render(w, r, http.StatusUnprocessableEntity, nil, "The HTML file must be 32 MiB or smaller.")
-			return
-		}
-		h.render(w, r, http.StatusUnprocessableEntity, nil, "Choose your Takeout watch-history.html file.")
-		return
-	}
-	defer func() { _ = r.MultipartForm.RemoveAll() }()
-	file, _, err := r.FormFile("history")
-	if err != nil {
-		h.render(w, r, http.StatusUnprocessableEntity, nil, "Choose your Takeout watch-history.html file.")
-		return
-	}
-	defer func() { _ = file.Close() }()
-	sum := h.previewMAC()
-	archive := &io.LimitedReader{R: io.TeeReader(file, sum), N: maxTakeoutUpload + 1}
-	history, err := takeout.ParseYouTubeHistory(archive)
-	// Consume any trailing bytes so the proof binds to the whole archive,
-	// not just the bytes the parser used.
-	_, readErr := io.Copy(io.Discard, archive)
-	if archive.N <= 0 {
-		h.render(w, r, http.StatusUnprocessableEntity, nil, "The HTML file must be 32 MiB or smaller.")
-		return
-	}
-	if readErr != nil {
-		h.render(w, r, http.StatusUnprocessableEntity, nil, "Could not read the Takeout HTML file.")
-		return
-	}
+	upload, err := h.readUpload(w, r)
 	if err != nil {
 		h.render(w, r, http.StatusUnprocessableEntity, nil, err.Error())
 		return
 	}
-
-	apply := r.PostForm.Get("action") == "apply"
-	proof := sum.Sum(nil)
+	history, proof := upload.history, upload.proof
+	apply := upload.action == "apply"
 	if apply {
-		supplied, err := hex.DecodeString(r.PostForm.Get("preview_proof"))
+		supplied, err := hex.DecodeString(upload.previewProof)
 		if err != nil || !hmac.Equal(proof, supplied) {
 			h.render(w, r, http.StatusUnprocessableEntity, nil,
 				"Preview this same file before importing it. No entries were added.")
 			return
 		}
 	}
+
 	result, err := h.repo.ImportYouTubeHistory(r.Context(), history.Events, apply)
 	if err != nil {
 		// No archive contents, titles, URLs, or timestamps should enter logs.
@@ -124,6 +93,86 @@ func (h *YouTubeImportHandler) Submit(w http.ResponseWriter, r *http.Request) {
 		preview.Proof = hex.EncodeToString(proof)
 	}
 	h.render(w, r, http.StatusOK, preview, "")
+}
+
+type youtubeUpload struct {
+	history      takeout.History
+	proof        []byte
+	action       string
+	previewProof string
+}
+
+func (h *YouTubeImportHandler) readUpload(w http.ResponseWriter, r *http.Request) (youtubeUpload, error) {
+	const maxFormField = 128
+	errSize := errors.New("the HTML file must be 32 MiB or smaller")
+	errForm := errors.New("choose one Takeout watch-history.html file")
+	errRead := errors.New("could not read the Takeout HTML file")
+	var upload youtubeUpload
+
+	// Bound the complete request, including its headers and fields, then stream
+	// the archive directly into the parser. No copy of the upload is retained.
+	r.Body = http.MaxBytesReader(w, r.Body, maxTakeoutUpload+(64<<10))
+	reader, err := r.MultipartReader()
+	if err != nil {
+		return youtubeUpload{}, errForm
+	}
+	seen := make(map[string]bool, 3)
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			var sizeErr *http.MaxBytesError
+			if errors.As(err, &sizeErr) {
+				return youtubeUpload{}, errSize
+			}
+			return youtubeUpload{}, errRead
+		}
+		name := part.FormName()
+		if seen[name] {
+			return youtubeUpload{}, errForm
+		}
+		seen[name] = true
+		switch name {
+		case "history":
+			if part.FileName() == "" {
+				return youtubeUpload{}, errForm
+			}
+			sum := h.previewMAC()
+			archive := &io.LimitedReader{R: io.TeeReader(part, sum), N: maxTakeoutUpload + 1}
+			history, parseErr := takeout.ParseYouTubeHistory(archive)
+			// Hash trailing bytes too so the proof binds to the complete file.
+			_, readErr := io.Copy(io.Discard, archive)
+			var sizeErr *http.MaxBytesError
+			if archive.N == 0 || errors.As(parseErr, &sizeErr) || errors.As(readErr, &sizeErr) {
+				return youtubeUpload{}, errSize
+			}
+			if readErr != nil {
+				return youtubeUpload{}, errRead
+			}
+			if parseErr != nil {
+				return youtubeUpload{}, parseErr
+			}
+			upload.history, upload.proof = history, sum.Sum(nil)
+		case "action", "preview_proof":
+			value, err := io.ReadAll(io.LimitReader(part, maxFormField+1))
+			if err != nil || len(value) > maxFormField || part.FileName() != "" {
+				return youtubeUpload{}, errForm
+			}
+			if name == "action" {
+				upload.action = string(value)
+			} else {
+				upload.previewProof = string(value)
+			}
+		default:
+			return youtubeUpload{}, errForm
+		}
+	}
+	if !seen["history"] || (upload.action != "" && upload.action != "preview" && upload.action != "apply") {
+		return youtubeUpload{}, errForm
+	}
+	return upload, nil
 }
 
 func (h *YouTubeImportHandler) render(w http.ResponseWriter, r *http.Request, status int, result *pages.YouTubeImportResult, msg string) {
