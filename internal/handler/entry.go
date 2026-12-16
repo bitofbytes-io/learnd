@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/drywaters/learnd/internal/activitytime"
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui/pages"
@@ -20,13 +21,15 @@ import (
 type EntryHandler struct {
 	entryRepo      EntryRepo
 	summaryEnabled bool
+	loc            *time.Location
 }
 
 // NewEntryHandler creates a new EntryHandler
-func NewEntryHandler(entryRepo EntryRepo, summaryEnabled bool) *EntryHandler {
+func NewEntryHandler(entryRepo EntryRepo, summaryEnabled bool, loc *time.Location) *EntryHandler {
 	return &EntryHandler{
 		entryRepo:      entryRepo,
 		summaryEnabled: summaryEnabled,
+		loc:            loc,
 	}
 }
 
@@ -40,6 +43,12 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sourceURL, err := urlutil.ValidateSourceURL(r.FormValue("url"))
+	if err != nil {
+		h.htmxError(w, err.Error())
+		return
+	}
+
+	occurredAt, err := activitytime.Parse(r.FormValue("occurred_at"), r.FormValue("occurred_at_offset"), h.loc)
 	if err != nil {
 		h.htmxError(w, err.Error())
 		return
@@ -84,6 +93,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	input := &model.CreateEntryInput{
 		SourceURL:        sourceURL,
+		OccurredAt:       occurredAt,
 		NormalizedURL:    normalizedURL,
 		Tag:              tag,
 		TimeSpentSeconds: timeSpent,
@@ -150,7 +160,7 @@ func (h *EntryHandler) EditPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entryView := buildEntryView(entry, h.summaryEnabled)
+	entryView := h.entryView(entry)
 	returnTo := sanitizeReturnTo(r.URL.Query().Get("return_to"))
 	// Tag suggestions are a convenience; the form still works without them.
 	tags, err := h.entryRepo.ListTags(ctx)
@@ -195,6 +205,15 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.Tag = model.Some(tag)
+	}
+	_, sentActivity := r.Form["occurred_at"]
+	if sentActivity || r.Form.Get("occurred_at_offset") != "" {
+		occurredAt, err := activitytime.Parse(r.Form.Get("occurred_at"), r.Form.Get("occurred_at_offset"), h.loc)
+		if err != nil {
+			h.htmxError(w, err.Error())
+			return
+		}
+		input.OccurredAt = model.Some(occurredAt)
 	}
 
 	entry, err := h.entryRepo.Update(ctx, id, input)

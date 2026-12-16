@@ -39,7 +39,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	extendDeadline()
 
 	// Fetch first page before writing headers to allow clean error response
-	entries, err := h.entryRepo.ListCreatedBetween(ctx, rng.Start, rng.End, nil, csvPageSize)
+	entries, err := h.entryRepo.ListActivityBetween(ctx, rng.Start, rng.End, nil, csvPageSize)
 	if err != nil {
 		slog.Error("failed to list entries", "handler", "ExportCSV", "error", err)
 		http.Error(w, "Failed to get entries", http.StatusInternalServerError)
@@ -56,7 +56,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	// Write CSV header
 	if err := writer.Write([]string{
-		"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary",
+		"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary", "Watched/listened at", "Created at",
 	}); err != nil {
 		slog.Warn("csv export stopped", "handler", "ExportCSV", "error", err)
 		return
@@ -95,8 +95,12 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 				summary = *entry.SummaryText
 			}
 
+			watchedAt := ""
+			if entry.OccurredAt != nil {
+				watchedAt = entry.OccurredAt.In(h.loc).Format(time.RFC3339Nano)
+			}
 			if err := writer.Write([]string{
-				sanitizeCSVField(entry.CreatedAt.In(h.loc).Format(reportDateLayout)),
+				sanitizeCSVField(entry.ActivityTime().In(h.loc).Format(reportDateLayout)),
 				sanitizeCSVField(entry.SourceURL),
 				sanitizeCSVField(title),
 				sanitizeCSVField(string(entry.SourceType)),
@@ -105,6 +109,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 				sanitizeCSVField(quantity),
 				sanitizeCSVField(notes),
 				sanitizeCSVField(summary),
+				watchedAt, entry.CreatedAt.In(h.loc).Format(time.RFC3339Nano),
 			}); err != nil {
 				slog.Warn("csv export stopped", "handler", "ExportCSV", "error", err)
 				return
@@ -124,7 +129,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		// Fetch the page after the last entry written
 		extendDeadline()
 		last := entries[len(entries)-1]
-		entries, err = h.entryRepo.ListCreatedBetween(ctx, rng.Start, rng.End, &last, csvPageSize)
+		entries, err = h.entryRepo.ListActivityBetween(ctx, rng.Start, rng.End, &last, csvPageSize)
 		if err != nil {
 			// Headers already sent, can only log and stop
 			slog.Error("failed to list entries", "handler", "ExportCSV", "after", last.ID, "error", err)
@@ -137,7 +142,7 @@ func reportTrackedSeconds(entry model.Entry) int {
 	if entry.TimeSpentSeconds != nil && *entry.TimeSpentSeconds > 0 {
 		return *entry.TimeSpentSeconds
 	}
-	if entry.RuntimeSeconds != nil && *entry.RuntimeSeconds > 0 {
+	if entry.YouTubeTakeoutAt == nil && entry.RuntimeSeconds != nil && *entry.RuntimeSeconds > 0 {
 		return *entry.RuntimeSeconds
 	}
 	return 0

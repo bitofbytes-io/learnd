@@ -1,6 +1,7 @@
 package partials
 
 import (
+	"time"
 	"fmt"
 	"net/url"
 
@@ -96,10 +97,12 @@ templ EntryRow(entry ui.EntryView) {
 			</div>
 
 			<!-- Date + metrics -->
-			if !entry.CreatedAt.IsZero() || entry.TimeSpentSeconds != nil || entry.Quantity != nil || entry.RuntimeSeconds != nil {
+			if !entry.ActivityTime().IsZero() || entry.TimeSpentSeconds != nil || entry.Quantity != nil || entry.RuntimeSeconds != nil {
 				<div class="flex flex-wrap items-center gap-2 text-xs mb-1" style="color: var(--color-ink-lighter);">
-					if !entry.CreatedAt.IsZero() {
-						<span>Created: { ui.FormatDate(entry.CreatedAt) }</span>
+					if entry.OccurredAt != nil {
+						<time datetime={ entry.OccurredAt.UTC().Format(time.RFC3339) }>Watched/listened: { entry.OccurredAt.In(entry.DisplayLocation()).Format("Jan 2, 2006, 3:04:05 PM MST") }</time>
+					} else if !entry.CreatedAt.IsZero() {
+						<span>Created: { ui.FormatDate(entry.CreatedAt.In(entry.DisplayLocation())) }</span>
 					}
 
 					if entry.TimeSpentSeconds != nil {

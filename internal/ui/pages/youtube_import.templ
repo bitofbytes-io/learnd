@@ -1,0 +1,110 @@
+package pages
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/drywaters/learnd/internal/takeout"
+	"github.com/drywaters/learnd/internal/ui/components"
+	"github.com/drywaters/learnd/internal/ui/layout"
+)
+
+type SkipCount struct {
+	Reason string
+	Count int
+}
+
+type YouTubeImportResult struct {
+	Applied bool
+	New int
+	Duplicates int
+	Skipped int
+	Proof string
+	Events []takeout.Event
+	Issues []takeout.Issue
+	SkipCounts []SkipCount
+	Location *time.Location
+}
+
+templ YouTubeImportPage(result *YouTubeImportResult, msg string) {
+	@layout.Base("Import YouTube watch history - learnd") {
+		@components.CaptureHeader()
+		<main class="max-w-4xl mx-auto px-4 py-8" hx-history="false">
+			<div class="card p-6 md:p-8">
+				<h1 class="font-display text-xl font-semibold mb-4">Import YouTube watch history</h1>
+				<p class="mb-4">Unzip your Google Takeout export and select <strong>watch-history.html</strong> (up to 32 MiB). Preview first; nothing is saved until you choose Import entries.</p>
+				<p class="mb-4 text-sm">Learnd preserves each recorded watch time and skips exact repeats. Takeout doesn’t say how long you watched, so time spent stays blank. Learnd doesn’t send your imported history to external services.</p>
+				<form
+					method="post" action="/imports/youtube" enctype="multipart/form-data"
+					hx-boost="false" hx-post="/imports/youtube" hx-encoding="multipart/form-data"
+					hx-target="#youtube-import-result" hx-disabled-elt="find button[name=action]"
+				>
+					<div class="mb-4">
+						<label for="youtube-history" class="block mb-1">Takeout HTML file</label>
+						<input id="youtube-history" type="file" name="history" accept=".html,text/html" required class="input-field w-full"/>
+					</div>
+					<button name="action" value="preview" type="submit" class="btn-secondary mb-4">Preview</button>
+					<div id="youtube-import-result" aria-live="polite">
+						@YouTubeImportPanel(result, msg)
+					</div>
+				</form>
+			</div>
+			<a href="/" class="inline-block mt-4 text-sm hover:underline">Back to Capture</a>
+		</main>
+	}
+}
+
+templ YouTubeImportPanel(result *YouTubeImportResult, msg string) {
+	if msg != "" {
+		<p role="alert" style="color: var(--color-error);">{ msg }</p>
+	}
+	if result != nil {
+		<div class="space-y-3">
+			<p>
+				if result.Applied {
+					<strong>Added: { strconv.Itoa(result.New) }</strong>
+				} else {
+					<strong>Ready to add: { strconv.Itoa(result.New) }</strong>
+				}
+				<span> · Repeated: { strconv.Itoa(result.Duplicates) } · Skipped: { strconv.Itoa(result.Skipped) }</span>
+			</p>
+			if result.Skipped > 0 {
+				<ul class="text-sm list-disc pl-5">
+					for _, row := range result.SkipCounts {
+						<li>{ row.Reason }: { strconv.Itoa(row.Count) }</li>
+					}
+				</ul>
+				<details class="text-sm">
+					<summary>First { strconv.Itoa(len(result.Issues)) } skipped rows (in file order)</summary>
+					<ul class="list-disc pl-5">
+						for _, issue := range result.Issues {
+							<li>Row { strconv.Itoa(issue.Row) }: { issue.Reason }</li>
+						}
+					</ul>
+				</details>
+			}
+			if !result.Applied && len(result.Events) > 0 {
+				<details class="text-sm" open>
+					<summary>First { strconv.Itoa(len(result.Events)) } recognized watches (including repeats)</summary>
+					<ul class="list-disc pl-5">
+						for _, event := range result.Events {
+							<li>
+								if event.Title != "" {
+									{ event.Title }
+								} else {
+									{ event.URL }
+								}
+								<span> · { event.OccurredAt.In(result.Location).Format("Jan 2, 2006, 3:04:05 PM MST") }</span>
+							</li>
+						}
+					</ul>
+				</details>
+			}
+			if result.Proof != "" {
+				<input type="hidden" name="preview_proof" value={ result.Proof }/>
+				<noscript><p>Select the same file again to import it.</p></noscript>
+				<button name="action" value="apply" type="submit" class="btn-primary">Import entries</button>
+			}
+		</div>
+	}
+}

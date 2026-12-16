@@ -14,8 +14,8 @@ import (
 // Create inserts a new entry
 func (r *EntryRepository) Create(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error) {
 	query := `
-		INSERT INTO entries (source_url, normalized_url, tag, time_spent_seconds, quantity, notes)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO entries (source_url, normalized_url, tag, time_spent_seconds, quantity, notes, occurred_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING ` + entryColumns
 
 	entry, err := scanEntry(r.pool.QueryRow(ctx, query,
@@ -25,6 +25,7 @@ func (r *EntryRepository) Create(ctx context.Context, input *model.CreateEntryIn
 		input.TimeSpentSeconds,
 		input.Quantity,
 		input.Notes,
+		input.OccurredAt,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create entry: %w", err)
@@ -51,7 +52,7 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 	}{
 		{"tag", input.Tag.Set}, {"time_spent_seconds", input.TimeSpentSeconds.Set}, {"quantity", input.Quantity.Set},
 		{"notes", input.Notes.Set}, {"title", input.Title.Set}, {"description", input.Description.Set},
-		{"summary_text", input.SummaryText.Set},
+		{"summary_text", input.SummaryText.Set}, {"occurred_at", input.OccurredAt.Set},
 	} {
 		if field.isSet {
 			set = append(set, field.column)
@@ -68,6 +69,7 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 		    description = CASE WHEN 'description' = ANY($10) THEN $7 ELSE description END,
 		    summary_text = CASE WHEN 'summary_text' = ANY($10) THEN $8 ELSE summary_text END,
 		    source_type = COALESCE($9, source_type),
+		    occurred_at = CASE WHEN 'occurred_at' = ANY($10) THEN $11 ELSE occurred_at END,
 		    updated_at = NOW(),
 		    summary_status = CASE WHEN %[1]s THEN 'ok' ELSE summary_status END,
 		    summary_error = CASE WHEN %[1]s THEN NULL ELSE summary_error END,
@@ -82,7 +84,7 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 
 	entry, err := scanEntry(r.pool.QueryRow(ctx, query, id,
 		input.Tag.Value, input.TimeSpentSeconds.Value, input.Quantity.Value, input.Notes.Value,
-		input.Title.Value, input.Description.Value, input.SummaryText.Value, input.SourceType, set))
+		input.Title.Value, input.Description.Value, input.SummaryText.Value, input.SourceType, set, input.OccurredAt.Value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

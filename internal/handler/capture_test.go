@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
@@ -27,7 +28,7 @@ func serveDashboard(t *testing.T, mock *mockEntryRepo, path string, headers map[
 		req.Header.Set(name, value)
 	}
 	rec := httptest.NewRecorder()
-	NewEntryHandler(mock, false).CapturePage(rec, req)
+	NewEntryHandler(mock, false, time.UTC).CapturePage(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d: %s", path, rec.Code, rec.Body)
 	}

@@ -46,7 +46,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							</div>
 							<div class="flex items-center">
 								<span class="font-medium w-20" style="color: var(--color-ink-light);">Created</span>
-								<span style="color: var(--color-ink);">{ ui.FormatDate(entry.CreatedAt) }</span>
+								<span style="color: var(--color-ink);">{ ui.FormatDate(entry.CreatedAt.In(entry.DisplayLocation())) }</span>
 							</div>
 							if entry.Domain != nil {
 								<div class="flex items-center">
@@ -71,6 +71,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							</h2>
 
 							<div class="space-y-4">
+								@activityTimeField(entry.OccurredAt, entry.DisplayLocation())
 								<div class="flex flex-col sm:flex-row gap-4">
 									<div class="flex-grow">
 										<label for="tag" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">

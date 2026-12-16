@@ -49,12 +49,24 @@ Do not commit this file.
 | `SECURE_COOKIES` | No | Set `false` for local HTTP; defaults to `true` |
 | `LOG_LEVEL` | No | Application log level; defaults to `info` |
 | `METRICS_ADDR` | No | Address of the internal Prometheus listener; defaults to `:9464`, and `off` disables it. See [Metrics](#metrics) |
-| `APP_TIMEZONE` | No | IANA time zone that decides which calendar day an entry falls on in reports and CSV exports; defaults to `America/New_York`. Time zone data is built into the binary |
+| `APP_TIMEZONE` | No | IANA time zone for entering and displaying activity times and for report/CSV calendar days; defaults to `America/New_York`. Time zone data is built into the binary |
 | `GEMINI_API_KEY` | No | Enables AI-generated summaries |
 | `GEMINI_MODEL` | No | Gemini model name; defaults to `gemini-3.1-flash-lite` |
 | `YOUTUBE_API_KEY` | No | Enables YouTube title, description, and duration enrichment |
 
 Secrets support corresponding `*_FILE` variables. The application also checks default files under `/run/secrets/learnd_*` for the database, login token, Gemini key, and YouTube key.
+
+## Activity dates and YouTube history
+
+Use **Watched/listened at** on Capture or Edit to log when you actually consumed something. The timestamp is optional and separate from when Learnd saved the entry. The dashboard, reports and CSV date filters use the activity time when present and otherwise fall back to the saved date. CSV exports include the explicit activity timestamp (when provided) and the creation timestamp.
+
+To bring in YouTube history, select **Import YouTube watch history** on Capture:
+
+1. Unzip your Google Takeout export and select its English-language `watch-history.html` (up to 32 MiB and 50,000 rows).
+2. Choose **Preview** to see how many entries are ready to add, repeated, or skipped. Preview does not write any entries.
+3. Choose **Import entries** to save the previewed file. If JavaScript is off, reselect that same file first.
+
+Learnd treats zone labels in the archive as written (for example, EST is UTC−05:00) and preserves seconds. Repeated imports skip the same YouTube video at the same instant but keep rewatches at different instants. An existing manual entry is only matched if it has an explicit watch time. Entries without a supported video link or valid timestamp are reported as skipped. Learnd doesn't retain the uploaded HTML or queue enrichment/summaries automatically for imported entries. Importing records when each watch was logged, not how much of the video you watched; time spent stays blank unless you enter it.
 
 ## Retrying failed jobs
 

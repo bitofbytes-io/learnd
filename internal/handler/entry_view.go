@@ -24,6 +24,12 @@ func buildEntryView(entry *model.Entry, summaryEnabled bool) ui.EntryView {
 	}
 }
 
+func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
+	view := buildEntryView(entry, h.summaryEnabled)
+	view.Location = h.loc
+	return view
+}
+
 // duplicateKey is the URL that entries are grouped by when counting duplicates.
 func duplicateKey(entry *model.Entry) string {
 	if entry.NormalizedURL != "" {
@@ -49,7 +55,7 @@ func (h *EntryHandler) buildEntryViews(ctx context.Context, entries []model.Entr
 	views := make([]ui.EntryView, len(entries))
 	for i := range entries {
 		entry := &entries[i]
-		views[i] = buildEntryView(entry, h.summaryEnabled)
+		views[i] = h.entryView(entry)
 		views[i].DuplicateCount = max(1, counts[duplicateKey(entry)])
 		views[i].EditURL = entryEditURL(entry.ID.String(), returnTo)
 	}
@@ -92,7 +98,7 @@ func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Reques
 		if duplicate.ID == skipID {
 			continue
 		}
-		duplicateView := buildEntryView(&duplicate, h.summaryEnabled)
+		duplicateView := h.entryView(&duplicate)
 		duplicateView.DuplicateCount = len(duplicates)
 		duplicateView.SwapOOB = true
 		if err := partials.EntryRow(duplicateView).Render(r.Context(), w); err != nil {

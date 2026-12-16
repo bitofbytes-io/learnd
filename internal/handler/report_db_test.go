@@ -256,9 +256,9 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export?start=2026-03-10&end=2026-03-11"))
 
 	want := [][]string{
-		{"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary"},
-		{"2026-03-11", "https://example.test/newer", "Plain, with comma", "podcast", "db", "2", "", "", ""},
-		{"2026-03-10", "https://example.test/older", "'=HYPERLINK(\"x\")", "article", "go", "2", "", "'+1 note", ""},
+		{"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary", "Watched/listened at", "Created at"},
+		{"2026-03-11", "https://example.test/newer", "Plain, with comma", "podcast", "db", "2", "", "", "", "", "2026-03-11T12:00:00-04:00"},
+		{"2026-03-10", "https://example.test/older", "'=HYPERLINK(\"x\")", "article", "go", "2", "", "'+1 note", "", "", "2026-03-10T12:00:00-04:00"},
 	}
 	if fmt.Sprint(records) != fmt.Sprint(want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
@@ -270,10 +270,12 @@ func TestExportCSVPagesThroughEveryEntry(t *testing.T) {
 	// The newest entry is alone, then pairs share timestamps across both page boundaries.
 	const total = 2*csvPageSize + 2
 	_, err := pool.Exec(context.Background(), `
-		INSERT INTO entries (created_at, source_url, normalized_url)
-		SELECT TIMESTAMPTZ '2026-03-10 12:00:00Z' + make_interval(secs => n / 2),
+		INSERT INTO entries (created_at, occurred_at, source_url, normalized_url)
+		SELECT CASE WHEN n % 2 = 0 THEN activity_time + INTERVAL '9 months' ELSE activity_time END,
+		       CASE WHEN n % 2 = 0 THEN activity_time END,
 		       'https://example.test/' || n, 'https://example.test/' || n
-		FROM generate_series(1, $1) AS n`, total)
+		FROM generate_series(1, $1) AS n
+		CROSS JOIN LATERAL (SELECT TIMESTAMPTZ '2026-03-10 12:00:00Z' + make_interval(secs => n / 2) AS activity_time) AS dates`, total)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,9 +323,9 @@ func TestReportsUseConfiguredTimeZoneDays(t *testing.T) {
 
 	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
 	want := [][]string{
-		{"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary"},
-		{"2026-03-11", "https://example.test/last-moment", "", "article", "", "", "", "", ""},
-		{"2026-03-10", "https://example.test/first-day", "", "article", "", "", "", "", ""},
+		{"Date", "URL", "Title", "Type", "Tags", "Time (min)", "Quantity", "Notes", "Summary", "Watched/listened at", "Created at"},
+		{"2026-03-11", "https://example.test/last-moment", "", "article", "", "", "", "", "", "", "2026-03-11T23:59:59.5-04:00"},
+		{"2026-03-10", "https://example.test/first-day", "", "article", "", "", "", "", "", "", "2026-03-10T00:30:00-04:00"},
 	}
 	if fmt.Sprint(records) != fmt.Sprint(want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)

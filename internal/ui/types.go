@@ -2,11 +2,13 @@ package ui
 
 import (
 	"github.com/drywaters/learnd/internal/model"
+	"time"
 )
 
 // EntryView decorates an entry with UI-only fields.
 type EntryView struct {
 	model.Entry
+	Location       *time.Location
 	DuplicateCount int
 	SwapOOB        bool
 	EditURL        string
@@ -15,6 +17,14 @@ type EntryView struct {
 	// SummaryEnabled reports whether a summarizer is configured; without one,
 	// pending summaries never progress and must not keep the row polling.
 	SummaryEnabled bool
+}
+
+// DisplayLocation supplies the app's calendar zone.
+func (e EntryView) DisplayLocation() *time.Location {
+	if e.Location == nil {
+		return time.UTC
+	}
+	return e.Location
 }
 
 // DashboardFilter describes the dashboard's search box and filter selects.
