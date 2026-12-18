@@ -91,12 +91,12 @@ func midday(date string) time.Time {
 func TestGetReportAggregatesEntriesInRange(t *testing.T) {
 	h, pool := newReportTestHandler(t)
 	seedReportEntries(t, pool,
-		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before", tag: "outside", timeSpent: intPtr(600)},
-		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/a", tag: "go", timeSpent: intPtr(61)},
-		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/b", tag: "go", runtimeSeconds: intPtr(61), sourceType: "youtube"},
-		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/c", tag: "db", timeSpent: intPtr(120)},
+		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before", tag: "outside", timeSpent: new(600)},
+		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/a", tag: "go", timeSpent: new(61)},
+		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/b", tag: "go", runtimeSeconds: new(61), sourceType: "youtube"},
+		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/c", tag: "db", timeSpent: new(120)},
 		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/d"},
-		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after", tag: "outside", timeSpent: intPtr(600)},
+		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after", tag: "outside", timeSpent: new(600)},
 	)
 
 	rec := serveReport(h.GetReport, "/api/reports?start=2026-03-10&end=2026-03-11")
@@ -148,12 +148,12 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 		return v
 	}
 	seedReportEntries(t, pool,
-		reportSeed{createdAt: at("2026-03-03T16:00:00Z"), url: "https://example.test/tue", timeSpent: intPtr(600)},
+		reportSeed{createdAt: at("2026-03-03T16:00:00Z"), url: "https://example.test/tue", timeSpent: new(600)},
 		// Monday in UTC but Sunday 23:30 EDT, so it belongs to the week of March 2.
-		reportSeed{createdAt: at("2026-03-09T03:30:00Z"), url: "https://example.test/sunday-night", runtimeSeconds: intPtr(1200)},
-		reportSeed{createdAt: at("2026-03-10T16:00:00Z"), url: "https://example.test/next-week", timeSpent: intPtr(3600)},
+		reportSeed{createdAt: at("2026-03-09T03:30:00Z"), url: "https://example.test/sunday-night", runtimeSeconds: new(1200)},
+		reportSeed{createdAt: at("2026-03-10T16:00:00Z"), url: "https://example.test/next-week", timeSpent: new(3600)},
 		reportSeed{createdAt: at("2026-03-24T16:00:00Z"), url: "https://example.test/untimed"},
-		reportSeed{createdAt: at("2026-04-01T16:00:00Z"), url: "https://example.test/after", timeSpent: intPtr(600)},
+		reportSeed{createdAt: at("2026-04-01T16:00:00Z"), url: "https://example.test/after", timeSpent: new(600)},
 	)
 
 	rec := serveReport(h.GetReport, "/api/reports?start=2026-03-04&end=2026-03-29")
@@ -258,9 +258,9 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 	seedReportEntries(t, pool,
 		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before"},
 		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/older", title: "=HYPERLINK(\"x\")",
-			tag: "go", runtimeSeconds: intPtr(90), notes: "+1 note"},
+			tag: "go", runtimeSeconds: new(90), notes: "+1 note"},
 		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/newer", title: "Plain, with comma",
-			tag: "db", sourceType: "podcast", timeSpent: intPtr(120), runtimeSeconds: intPtr(9999)},
+			tag: "db", sourceType: "podcast", timeSpent: new(120), runtimeSeconds: new(9999)},
 		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after"},
 	)
 

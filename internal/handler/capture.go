@@ -71,7 +71,10 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 		filter.Tags = append(slices.Clip(tags), filter.Tag)
 	}
 
-	failed := h.failedEntryCount(ctx)
+	failed := totalEntries
+	if !opts.Failed || opts.Query != nil || opts.SourceType != nil || opts.Tag != nil {
+		failed = h.failedEntryCount(ctx)
+	}
 
 	prefillURL := sharedPrefillURL(r.URL.Query())
 

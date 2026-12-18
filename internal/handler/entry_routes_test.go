@@ -20,9 +20,9 @@ func TestEntryRoutesLookupErrors(t *testing.T) {
 		{http.MethodGet, "/entries/%s/edit", "Failed to get entry"},
 		{http.MethodGet, "/entries/%s/status", "Failed to get entry"},
 		{http.MethodPut, "/api/entries/%s", "Failed to update entry"},
-		{http.MethodDelete, "/api/entries/%s", "Failed to get entry"},
-		{http.MethodPost, "/api/entries/%s/refresh-enrichment", "Failed to get entry"},
-		{http.MethodPost, "/api/entries/%s/refresh-summary", "Failed to get entry"},
+		{http.MethodDelete, "/api/entries/%s", "Failed to delete entry"},
+		{http.MethodPost, "/api/entries/%s/refresh-enrichment", "Failed to reset enrichment"},
+		{http.MethodPost, "/api/entries/%s/refresh-summary", "Failed to reset summary"},
 	} {
 		for _, tt := range []struct {
 			id      string
@@ -36,9 +36,9 @@ func TestEntryRoutesLookupErrors(t *testing.T) {
 		} {
 			path := fmt.Sprintf(route.path, tt.id)
 			t.Run(route.method+" "+path+" "+tt.message, func(t *testing.T) {
-				mock := &mockEntryRepo{getErr: tt.err, updateErr: tt.err}
+				mock := &mockEntryRepo{getErr: tt.err}
 				req := httptest.NewRequest(route.method, path, nil)
-				rec := serveEntry(t, setupTestHandler(mock, false), req, tt.status)
+				rec := serveEntry(t, setupTestHandler(mock, true), req, tt.status)
 				if !strings.Contains(rec.Body.String(), tt.message) {
 					t.Errorf("body = %q, want %q", rec.Body.String(), tt.message)
 				}
@@ -128,11 +128,4 @@ func TestDeleteRedirectsToCurrentDashboardPage(t *testing.T) {
 	if got := rec.Header().Get("HX-Redirect"); got != "/?page=3" {
 		t.Fatalf("HX-Redirect = %q, want /?page=3", got)
 	}
-}
-
-func TestDeleteRepositoryError(t *testing.T) {
-	entry := createTestEntry(uuid.New())
-	mock := &mockEntryRepo{entry: entry, deleteErr: errors.New("db down")}
-	req := httptest.NewRequest(http.MethodDelete, "/api/entries/"+entry.ID.String(), nil)
-	serveEntry(t, setupTestHandler(mock, false), req, http.StatusInternalServerError)
 }

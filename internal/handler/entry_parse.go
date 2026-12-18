@@ -2,21 +2,71 @@ package handler
 
 import (
 	"fmt"
-	"net/http"
+	"github.com/drywaters/learnd/internal/activitytime"
+	"math"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 )
 
-// formOptional parses a form field only when the request sent it.
-func formOptional[T any](r *http.Request, name string, parse func(string) T) model.Optional[T] {
-	values, ok := r.Form[name]
-	if !ok || len(values) == 0 {
-		return model.Optional[T]{}
+// parseEntryFields uses the same validation on capture and edit. An omitted
+// field leaves the stored value alone. A blank field explicitly clears it.
+func parseEntryFields(form url.Values, loc *time.Location) (*model.UpdateEntryInput, error) {
+	input := &model.UpdateEntryInput{
+		Notes:       optionalText(form, "notes"),
+		Title:       optionalText(form, "title"),
+		Description: optionalText(form, "description"),
+		SummaryText: optionalText(form, "summary"),
+		SourceType:  parseSourceType(form.Get("source_type")),
 	}
-	return model.Some(parse(values[0]))
+	if form.Has("tag") {
+		tag, err := parseTag(form.Get("tag"))
+		if err != nil {
+			return nil, err
+		}
+		input.Tag = model.Some(tag)
+	}
+	if form.Has("occurred_at") || form.Get("occurred_at_offset") != "" {
+		when, err := activitytime.Parse(form.Get("occurred_at"), form.Get("occurred_at_offset"), loc)
+		if err != nil {
+			return nil, err
+		}
+		input.OccurredAt = model.Some(when)
+	}
+	var err error
+	input.TimeSpentSeconds, err = optionalNumber(form, "time_spent", 60)
+	if err != nil {
+		return nil, err
+	}
+	input.Quantity, err = optionalNumber(form, "quantity", 1)
+	if err != nil {
+		return nil, err
+	}
+	return input, nil
+}
+
+func optionalText(form url.Values, name string) model.Optional[*string] {
+	return model.Optional[*string]{Set: form.Has(name), Value: parseOptionalString(form.Get(name))}
+}
+
+// The database stores both quantities and seconds as signed integers.
+func optionalNumber(form url.Values, name string, scale int) (model.Optional[*int], error) {
+	field := model.Optional[*int]{Set: form.Has(name)}
+	raw := strings.TrimSpace(form.Get(name))
+	if raw == "" {
+		return field, nil
+	}
+	value, err := strconv.Atoi(raw)
+	maximum := math.MaxInt32 / scale
+	if err != nil || value < 1 || value > maximum {
+		return field, fmt.Errorf("%s must be a whole number between 1 and %d", strings.ReplaceAll(name, "_", " "), maximum)
+	}
+	field.Value = new(value * scale)
+	return field, nil
 }
 
 var tagRegex = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -32,23 +82,6 @@ func parseTag(tagStr string) (*string, error) {
 		return nil, fmt.Errorf("invalid tag: only lowercase letters, numbers, and hyphens are allowed")
 	}
 	return &tag, nil
-}
-
-// parseTimeSpentMinutes converts positive minutes to seconds.
-func parseTimeSpentMinutes(s string) *int {
-	return parsePositiveInt(s, 60)
-}
-
-func parseQuantity(s string) *int {
-	return parsePositiveInt(s, 1)
-}
-
-func parsePositiveInt(s string, multiplier int) *int {
-	v, err := strconv.Atoi(s)
-	if err != nil || v <= 0 {
-		return nil
-	}
-	return new(v * multiplier)
 }
 
 // parseOptionalString trims a string and returns a pointer if non-empty.

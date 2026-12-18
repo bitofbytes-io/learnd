@@ -99,17 +99,13 @@ func (h *EntryHandler) htmxError(w http.ResponseWriter, msg string) {
 	}
 }
 
-func (h *EntryHandler) htmxToast(w http.ResponseWriter, msg string, entryID *uuid.UUID, toastType string) {
+func (h *EntryHandler) htmxToast(w http.ResponseWriter, msg string, entryID *uuid.UUID) {
 	showToast := map[string]string{
 		"message": msg,
 	}
 	if entryID != nil {
 		showToast["id"] = entryID.String()
 	}
-	if toastType != "" {
-		showToast["type"] = toastType
-	}
-
 	payload := map[string]map[string]string{
 		"showToast": showToast,
 	}

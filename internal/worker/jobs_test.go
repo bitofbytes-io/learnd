@@ -18,21 +18,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func seedSummaryCache(t *testing.T, pool *pgxpool.Pool, cache *model.SummaryCache) {
-	t.Helper()
-	_, err := pool.Exec(context.Background(), `INSERT INTO summary_cache (url_hash, canonical_url, summary_text, provider, model, version)
- VALUES ($1, $2, $3, $4, $5, $6)`,
-		cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 type fakeSummarizer struct {
-	call func(context.Context, summarizer.Input) (*summarizer.Result, error)
+	call func(context.Context, summarizer.Input) (*model.Summary, error)
 }
 
-func (s fakeSummarizer) Summarize(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
+func (s fakeSummarizer) Summarize(ctx context.Context, input summarizer.Input) (*model.Summary, error) {
 	return s.call(ctx, input)
 }
 
@@ -63,22 +53,21 @@ func createWorkerEntry(t *testing.T, pool *pgxpool.Pool, ready bool) uuid.UUID {
 func TestConcurrentWorkersCallProviderOncePerEntry(t *testing.T) {
 	pool := testdb.New(t)
 	repo := repository.NewEntryRepository(pool)
-	cache := repository.NewSummaryCacheRepository(pool)
 	for range 12 {
 		createWorkerEntry(t, pool, true)
 	}
 	var calls atomic.Int32
-	provider := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
+	provider := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*model.Summary, error) {
 		calls.Add(1)
 		// Assert claims did not retain a connection while the provider runs.
 		if pool.Stat().AcquiredConns() == pool.Stat().MaxConns() {
 			t.Error("pool exhausted during provider call")
 		}
-		return &summarizer.Result{Text: "fresh", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
+		return &model.Summary{Text: "fresh", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
 	}}
 	var group sync.WaitGroup
 	for range 3 {
-		group.Go(func() { New(repo, cache, nil, provider, Config{}).process(context.Background(), repository.SummaryJob) })
+		group.Go(func() { New(repo, nil, provider, Config{}).process(context.Background(), repository.SummaryJob) })
 	}
 	group.Wait()
 	if calls.Load() != 12 {
@@ -98,15 +87,12 @@ func TestSummaryCacheHitSkipsProvider(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), "UPDATE entries SET canonical_url = $1 WHERE id = $2", canonical, id); err != nil {
 		t.Fatal(err)
 	}
-	seedSummaryCache(t, pool, &model.SummaryCache{
-		URLHash: repository.SummaryURLHash(canonical), CanonicalURL: canonical,
-		SummaryText: "from cache", Provider: "fake", Model: "cached-model", Version: "1",
-	})
-	provider := fakeSummarizer{call: func(context.Context, summarizer.Input) (*summarizer.Result, error) {
+	testdb.SeedSummaryCache(t, pool, repository.SummaryURLHash(canonical), canonical, "from cache")
+	provider := fakeSummarizer{call: func(context.Context, summarizer.Input) (*model.Summary, error) {
 		t.Fatal("cache hit called the provider")
 		return nil, nil
 	}}
-	New(repo, repository.NewSummaryCacheRepository(pool), nil, provider, Config{}).process(t.Context(), repository.SummaryJob)
+	New(repo, nil, provider, Config{}).process(t.Context(), repository.SummaryJob)
 	entry, err := repo.GetByID(t.Context(), id)
 	if err != nil || entry == nil {
 		t.Fatalf("load entry: %v", err)
@@ -120,16 +106,15 @@ func TestSummaryCacheHitSkipsProvider(t *testing.T) {
 func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 	pool := testdb.New(t)
 	repo := repository.NewEntryRepository(pool)
-	cache := repository.NewSummaryCacheRepository(pool)
 	id := createWorkerEntry(t, pool, true)
 	started := make(chan struct{})
 	release := make(chan struct{})
-	provider := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
+	provider := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*model.Summary, error) {
 		close(started)
 		<-release
-		return &summarizer.Result{Text: "stale", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
+		return &model.Summary{Text: "stale", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
 	}}
-	oldWorker := New(repo, cache, nil, provider, Config{BatchSize: 1})
+	oldWorker := New(repo, nil, provider, Config{BatchSize: 1})
 	done := make(chan struct{})
 	go func() { defer close(done); oldWorker.process(context.Background(), repository.SummaryJob) }()
 	select {
@@ -150,14 +135,13 @@ func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 		t.Fatal("stale worker overwrote refresh")
 	}
 	// Even a cache inserted by another entry after reset cannot satisfy explicit refresh.
-	oldCache := &model.SummaryCache{URLHash: repository.SummaryURLHash(entry.SourceURL), CanonicalURL: entry.SourceURL, SummaryText: "also stale", Provider: "fake", Model: "fake", Version: "1"}
-	seedSummaryCache(t, pool, oldCache)
+	testdb.SeedSummaryCache(t, pool, repository.SummaryURLHash(entry.SourceURL), entry.SourceURL, "also stale")
 	var calls int
-	fresh := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*summarizer.Result, error) {
+	fresh := fakeSummarizer{call: func(ctx context.Context, input summarizer.Input) (*model.Summary, error) {
 		calls++
-		return &summarizer.Result{Text: "fresh", Provider: "fake", Model: "fake", Version: "2", GeneratedAt: time.Now()}, nil
+		return &model.Summary{Text: "fresh", Provider: "fake", Model: "fake", Version: "2", GeneratedAt: time.Now()}, nil
 	}}
-	New(repo, cache, nil, fresh, Config{BatchSize: 1}).process(context.Background(), repository.SummaryJob)
+	New(repo, nil, fresh, Config{BatchSize: 1}).process(context.Background(), repository.SummaryJob)
 	entry, _ = repo.GetByID(context.Background(), id)
 	if calls != 1 || entry.SummaryText == nil || *entry.SummaryText != "fresh" {
 		t.Fatal("refresh did not bypass cache")
@@ -178,7 +162,7 @@ func TestStopCancelsAndReleasesEnrichment(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}}
-	worker := New(repo, repository.NewSummaryCacheRepository(pool), enricher.NewRegistry(fake), nil, Config{Interval: time.Millisecond})
+	worker := New(repo, enricher.NewRegistry(fake), nil, Config{Interval: time.Millisecond})
 	worker.Start(context.Background())
 	select {
 	case <-started:
@@ -208,19 +192,18 @@ func TestStopCancelsAndReleasesEnrichment(t *testing.T) {
 func TestProviderFailureRequiresRetryAndOptionalSummaryStaysPending(t *testing.T) {
 	pool := testdb.New(t)
 	repo := repository.NewEntryRepository(pool)
-	cache := repository.NewSummaryCacheRepository(pool)
 	id := createWorkerEntry(t, pool, true)
-	New(repo, cache, nil, nil, Config{}).process(context.Background(), repository.SummaryJob)
+	New(repo, nil, nil, Config{}).process(context.Background(), repository.SummaryJob)
 	entry, _ := repo.GetByID(context.Background(), id)
 	if entry.SummaryStatus != model.StatusPending {
 		t.Fatal("missing optional provider changed job")
 	}
 	var calls int
-	fake := fakeSummarizer{call: func(context.Context, summarizer.Input) (*summarizer.Result, error) {
+	fake := fakeSummarizer{call: func(context.Context, summarizer.Input) (*model.Summary, error) {
 		calls++
 		return nil, errors.New("provider failure")
 	}}
-	worker := New(repo, cache, nil, fake, Config{})
+	worker := New(repo, nil, fake, Config{})
 	worker.process(context.Background(), repository.SummaryJob)
 	worker.process(context.Background(), repository.SummaryJob)
 	entry, _ = repo.GetByID(context.Background(), id)
@@ -261,7 +244,6 @@ func TestJobOutcomesAreCounted(t *testing.T) {
 	}
 	pool := testdb.New(t)
 	repo := repository.NewEntryRepository(pool)
-	cache := repository.NewSummaryCacheRepository(pool)
 	ctx := context.Background()
 
 	series := [][2]string{
@@ -277,27 +259,27 @@ func TestJobOutcomesAreCounted(t *testing.T) {
 
 	// One summary succeeds, the next fails and the untitled entry is skipped.
 	var calls int
-	provider := fakeSummarizer{call: func(context.Context, summarizer.Input) (*summarizer.Result, error) {
+	provider := fakeSummarizer{call: func(context.Context, summarizer.Input) (*model.Summary, error) {
 		calls++
 		if calls > 1 {
 			return nil, errors.New("provider failure")
 		}
-		return &summarizer.Result{Text: "fresh", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
+		return &model.Summary{Text: "fresh", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
 	}}
 	createWorkerEntry(t, pool, true)
 	createWorkerEntry(t, pool, true)
-	if _, err := pool.Exec(ctx, `INSERT INTO entries (source_url, normalized_url, enrichment_status)
- VALUES ('https://example.test/untitled', 'https://example.test/untitled', 'ok')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO entries (source_url, normalized_url, enrichment_status,title,description)
+ VALUES ('https://example.test/untitled', 'https://example.test/untitled', 'ok','','  ')`); err != nil {
 		t.Fatal(err)
 	}
-	New(repo, cache, nil, provider, Config{}).process(ctx, repository.SummaryJob)
+	New(repo, nil, provider, Config{}).process(ctx, repository.SummaryJob)
 
 	// Enrich last, so the enriched entry is not also summarized above.
 	createWorkerEntry(t, pool, false)
 	registry := enricher.NewRegistry(fakeEnricher{call: func(context.Context, string) (*enricher.Result, error) {
 		return &enricher.Result{SourceType: model.SourceTypeOther}, nil
 	}})
-	New(repo, cache, registry, nil, Config{}).process(ctx, repository.EnrichmentJob)
+	New(repo, registry, nil, Config{}).process(ctx, repository.EnrichmentJob)
 
 	for _, s := range series {
 		if got := jobCount(t, s[0], s[1]) - before[s]; got != 1 {
@@ -318,7 +300,7 @@ func TestProcessingDeadlineDoesNotAutomaticallyRetry(t *testing.T) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}}
-			summarize := fakeSummarizer{call: func(ctx context.Context, _ summarizer.Input) (*summarizer.Result, error) {
+			summarize := fakeSummarizer{call: func(ctx context.Context, _ summarizer.Input) (*model.Summary, error) {
 				calls++
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -329,7 +311,7 @@ func TestProcessingDeadlineDoesNotAutomaticallyRetry(t *testing.T) {
 				return &enricher.Result{}, nil
 			}}
 			registry := enricher.NewRegistry(backup, enrich, backup)
-			worker := New(repo, repository.NewSummaryCacheRepository(pool), registry, summarize, Config{})
+			worker := New(repo, registry, summarize, Config{})
 			worker.processingTimeout = 50 * time.Millisecond
 			process := func(ctx context.Context) { worker.process(ctx, kind) }
 			// A live parent context distinguishes a job deadline from worker shutdown.
@@ -395,13 +377,13 @@ func TestSuccessfulProviderResultHasSeparateSaveDeadline(t *testing.T) {
 				nearDeadline(ctx)
 				return &enricher.Result{CanonicalURL: sourceURL, Domain: "example.test", SourceType: model.SourceTypeArticle, Title: "saved enrichment"}, nil
 			}}
-			summarize := fakeSummarizer{call: func(ctx context.Context, _ summarizer.Input) (*summarizer.Result, error) {
+			summarize := fakeSummarizer{call: func(ctx context.Context, _ summarizer.Input) (*model.Summary, error) {
 				nearDeadline(ctx)
-				return &summarizer.Result{Text: "saved summary", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
+				return &model.Summary{Text: "saved summary", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}, nil
 			}}
 			// The example.test URL should reach the fallback.
 			registry := enricher.NewRegistry(enrich, enricher.NewPodcastEnricher())
-			worker := New(repo, repository.NewSummaryCacheRepository(pool), registry, summarize, Config{BatchSize: 1})
+			worker := New(repo, registry, summarize, Config{BatchSize: 1})
 			worker.processingTimeout = 500 * time.Millisecond
 			process := func(ctx context.Context) { worker.process(ctx, kind) }
 			process(context.Background())

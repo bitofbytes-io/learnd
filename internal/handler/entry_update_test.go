@@ -33,13 +33,13 @@ func TestUpdate(t *testing.T) {
 				"source_type": {"youtube"},
 			},
 			want: model.UpdateEntryInput{
-				Tag:              model.Some(strPtr("go")),
-				TimeSpentSeconds: model.Some(intPtr(1800)),
-				Quantity:         model.Some(intPtr(1)),
-				Notes:            model.Some(strPtr("Test notes")),
-				Title:            model.Some(strPtr("Updated Title")),
-				Description:      model.Some(strPtr("Updated Description")),
-				SummaryText:      model.Some(strPtr("Updated Summary")),
+				Tag:              model.Some(new("go")),
+				TimeSpentSeconds: model.Some(new(1800)),
+				Quantity:         model.Some(new(1)),
+				Notes:            model.Some(new("Test notes")),
+				Title:            model.Some(new("Updated Title")),
+				Description:      model.Some(new("Updated Description")),
+				SummaryText:      model.Some(new("Updated Summary")),
 				SourceType:       new(model.SourceTypeYouTube),
 			},
 		},
@@ -60,12 +60,12 @@ func TestUpdate(t *testing.T) {
 		{
 			name: "invalid source type is ignored",
 			form: url.Values{"title": {"Valid Title"}, "source_type": {"invalid_type"}},
-			want: model.UpdateEntryInput{Title: model.Some(strPtr("Valid Title"))},
+			want: model.UpdateEntryInput{Title: model.Some(new("Valid Title"))},
 		},
 		{
 			name: "omitted fields are unchanged",
 			form: url.Values{"notes": {"Only notes"}},
-			want: model.UpdateEntryInput{Notes: model.Some(strPtr("Only notes"))},
+			want: model.UpdateEntryInput{Notes: model.Some(new("Only notes"))},
 		},
 	}
 	for _, tt := range tests {
@@ -87,14 +87,21 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-func TestUpdateRejectsInvalidTag(t *testing.T) {
-	mock := &mockEntryRepo{}
-	req := entryFormRequest(http.MethodPut, "/api/entries/"+uuid.NewString(), url.Values{"tag": {"has spaces"}})
-	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusUnprocessableEntity)
-	if mock.updateInput != nil {
-		t.Error("Update called with an invalid tag")
-	}
-	if !strings.Contains(rec.Body.String(), "invalid tag") {
-		t.Errorf("body = %q, want invalid tag", rec.Body.String())
+func TestRejectInvalidEntryFields(t *testing.T) {
+	for _, tt := range []struct{ name, value, message string }{
+		{"tag", "has spaces", "invalid tag"}, {"quantity", "oops", "quantity"}, {"time_spent", "35791395", "time spent"},
+	} {
+		mock := &mockEntryRepo{}
+		router := setupTestHandler(mock, false)
+		form := url.Values{"url": {"https://example.test"}, tt.name: {tt.value}}
+		for _, req := range []*http.Request{
+			entryFormRequest(http.MethodPut, "/api/entries/"+uuid.NewString(), form),
+			entryFormRequest(http.MethodPost, "/api/entries", form),
+		} {
+			rec := serveEntry(t, router, req, http.StatusUnprocessableEntity)
+			if mock.createInput != nil || mock.updateInput != nil || !strings.Contains(rec.Body.String(), tt.message) {
+				t.Errorf("%s invalid %s: %s", req.Method, tt.name, rec.Body.String())
+			}
+		}
 	}
 }

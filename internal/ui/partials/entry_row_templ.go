@@ -737,11 +737,6 @@ func enrichmentStatus(entry ui.EntryView) templ.Component {
 	})
 }
 
-// summaryStatus renders a status badge for an entry's summary stage when the entry's enrichment is complete.
-//
-// When the entry's enrichment status is `StatusOK`:
-//   - `StatusPending`: renders a muted badge with the "Summary pending" title and a lines icon.
-//   - `StatusProcessing`: renders an animated muted badge with the "Summarizing..." title and a small spinner icon.
 func summaryStatus(entry ui.EntryView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -759,7 +754,7 @@ func summaryStatus(entry ui.EntryView) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		if entry.EnrichmentStatus == model.StatusOK {
+		if entry.EnrichmentStatus == model.StatusOK && (entry.SummaryEnabled || entry.SummaryStatus == model.StatusFailed) {
 			switch entry.SummaryStatus {
 			case model.StatusPending:
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "<span class=\"status-pending opacity-50\" title=\"Summary pending\">")
@@ -795,7 +790,7 @@ func summaryStatus(entry ui.EntryView) templ.Component {
 				var templ_7745c5c3_Var35 string
 				templ_7745c5c3_Var35, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("Summary failed: %s", safeString(entry.SummaryError))).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/partials/entry_row.templ`, Line: 252, Col: 105}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/partials/entry_row.templ`, Line: 247, Col: 105}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var35)
 				if templ_7745c5c3_Err != nil {

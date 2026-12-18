@@ -6,32 +6,26 @@ import (
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// SummaryCacheRepository handles database operations for summary cache
-type SummaryCacheRepository struct {
-	pool *pgxpool.Pool
+func (c *JobClaim) summaryURL() string {
+	if u := c.Entry.CanonicalURL; u != nil && *u != "" {
+		return *u
+	}
+	return c.Entry.SourceURL
 }
 
-// NewSummaryCacheRepository creates a new SummaryCacheRepository
-func NewSummaryCacheRepository(pool *pgxpool.Pool) *SummaryCacheRepository {
-	return &SummaryCacheRepository{pool: pool}
-}
-
-// GetByURLHash retrieves a cached summary by URL hash
-func (r *SummaryCacheRepository) GetByURLHash(ctx context.Context, urlHash string) (*model.SummaryCache, error) {
+// CachedSummary returns the cached result for the URL captured at claim time.
+func (r *EntryRepository) CachedSummary(ctx context.Context, claim *JobClaim) (*model.Summary, error) {
 	query := `
-		SELECT id, url_hash, canonical_url, summary_text, provider, model, version, created_at
+		SELECT summary_text, provider, model, version, created_at
 		FROM summary_cache
 		WHERE url_hash = $1
 	`
 
-	var cache model.SummaryCache
-	err := r.pool.QueryRow(ctx, query, urlHash).Scan(
-		&cache.ID, &cache.URLHash, &cache.CanonicalURL, &cache.SummaryText,
-		&cache.Provider, &cache.Model, &cache.Version, &cache.CreatedAt,
-	)
+	var result model.Summary
+	err := r.pool.QueryRow(ctx, query, SummaryURLHash(claim.summaryURL())).Scan(
+		&result.Text, &result.Provider, &result.Model, &result.Version, &result.GeneratedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -39,5 +33,5 @@ func (r *SummaryCacheRepository) GetByURLHash(ctx context.Context, urlHash strin
 		return nil, fmt.Errorf("failed to get summary cache: %w", err)
 	}
 
-	return &cache, nil
+	return &result, nil
 }

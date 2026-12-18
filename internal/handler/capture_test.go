@@ -160,8 +160,8 @@ func TestCapturePageAppliesSearchAndFilters(t *testing.T) {
 	mock := &mockEntryRepo{filteredCount: 45, entries: []model.Entry{*entry}}
 	rec := serveDashboard(t, mock, "/?q=+go+%26+rust+&tag=go&type=youtube&page=2", nil)
 	for name, opts := range map[string]repository.ListOptions{"List": mock.listCalls[0], "CountFiltered": mock.countOpts} {
-		checkParsed(t, name, "query", opts.Query, strPtr("go & rust"))
-		checkParsed(t, name, "tag", opts.Tag, strPtr("go"))
+		checkParsed(t, name, "query", opts.Query, new("go & rust"))
+		checkParsed(t, name, "tag", opts.Tag, new("go"))
 		checkParsed(t, name, "source type", opts.SourceType, new(model.SourceTypeYouTube))
 	}
 	if got := mock.listCalls[0].Offset; got != dashboardPageSize {

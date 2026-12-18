@@ -66,3 +66,13 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
+
+// SeedSummaryCache inserts one cached response, failing on an unexpected prior write.
+func SeedSummaryCache(t *testing.T, pool *pgxpool.Pool, hash, url, text string) {
+	t.Helper()
+	_, err := pool.Exec(t.Context(), `INSERT INTO summary_cache (url_hash, canonical_url, summary_text, provider, model, version)
+ VALUES ($1, $2, $3, 'fake', 'cached-model', '1')`, hash, url, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

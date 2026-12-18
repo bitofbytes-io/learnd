@@ -13,16 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// seedSummaryCache inserts a cache row with the same SQL CompleteSummary uses.
-func seedSummaryCache(t *testing.T, pool *pgxpool.Pool, cache *model.SummaryCache) {
-	t.Helper()
-	_, err := pool.Exec(context.Background(), storeSummaryCacheSQL,
-		cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func seedJob(t *testing.T, pool *pgxpool.Pool, ready bool) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
@@ -132,15 +122,14 @@ func TestExpiredAndLegacyLeasesAreReclaimed(t *testing.T) {
 func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 	pool := testdb.New(t)
 	repo := NewEntryRepository(pool)
-	cacheRepo := NewSummaryCacheRepository(pool)
 	ctx := context.Background()
 	id := seedJob(t, pool, true)
 	_, err := pool.Exec(ctx, `UPDATE entries SET summary_text = 'displayed summary' WHERE id = $1`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cached := &model.SummaryCache{URLHash: SummaryURLHash("https://example.test/article"), CanonicalURL: "https://example.test/article", SummaryText: "old cache", Provider: "fake", Model: "fake", Version: "1"}
-	seedSummaryCache(t, pool, cached)
+	const url = "https://example.test/article"
+	testdb.SeedSummaryCache(t, pool, SummaryURLHash(url), url, "old cache")
 	old, err := repo.ClaimJob(ctx, SummaryJob)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +137,7 @@ func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 	if err := repo.ResetSummary(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if cache, err := cacheRepo.GetByURLHash(ctx, cached.URLHash); err != nil || cache != nil {
+	if cache, err := repo.CachedSummary(ctx, old); err != nil || cache != nil {
 		t.Fatalf("cache survived refresh: %v %v", cache, err)
 	}
 	entry, err := repo.GetByID(ctx, id)
@@ -158,19 +147,18 @@ func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 	if entry.SummaryText == nil || *entry.SummaryText != "displayed summary" {
 		t.Fatal("refresh erased displayed summary")
 	}
-	result := &SummaryResult{Text: "new text", Provider: "fake", Model: "fake", Version: "2", GeneratedAt: time.Now()}
-	if err := repo.CompleteSummary(ctx, old, result, cached); !errors.Is(err, ErrClaimLost) {
+	result := &model.Summary{Text: "new text", Provider: "fake", Model: "fake", Version: "2", GeneratedAt: time.Now()}
+	if err := repo.CompleteSummary(ctx, old, result, true); !errors.Is(err, ErrClaimLost) {
 		t.Fatalf("old worker completed: %v", err)
 	}
-	if cache, _ := cacheRepo.GetByURLHash(ctx, cached.URLHash); cache != nil {
+	if cache, _ := repo.CachedSummary(ctx, old); cache != nil {
 		t.Fatal("old worker rewrote cache")
 	}
 	fresh, err := repo.ClaimJob(ctx, SummaryJob)
 	if err != nil || fresh == nil || !fresh.ForceRefresh {
 		t.Fatalf("fresh claim: %v %v", fresh, err)
 	}
-	cached.SummaryText = result.Text
-	if err := repo.CompleteSummary(ctx, fresh, result, cached); err != nil {
+	if err := repo.CompleteSummary(ctx, fresh, result, true); err != nil {
 		t.Fatal(err)
 	}
 	var force bool
@@ -195,9 +183,8 @@ func TestSummaryCacheFailureRollsBackEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := &SummaryResult{Text: "new", Provider: "reject", Model: "fake", Version: "1", GeneratedAt: time.Now()}
-	cache := &model.SummaryCache{URLHash: "test", CanonicalURL: "test", SummaryText: "new", Provider: "reject", Model: "fake", Version: "1"}
-	if err := repo.CompleteSummary(ctx, claim, result, cache); err == nil {
+	result := &model.Summary{Text: "new", Provider: "reject", Model: "fake", Version: "1", GeneratedAt: time.Now()}
+	if err := repo.CompleteSummary(ctx, claim, result, true); err == nil {
 		t.Fatal("expected rejected cache write")
 	}
 	entry, err := repo.GetByID(ctx, id)
@@ -208,8 +195,7 @@ func TestSummaryCacheFailureRollsBackEntry(t *testing.T) {
 		t.Fatal("failed cache transaction changed entry")
 	}
 	result.Provider = "fake"
-	cache.Provider = "fake"
-	if err := repo.CompleteSummary(ctx, claim, result, cache); err != nil {
+	if err := repo.CompleteSummary(ctx, claim, result, true); err != nil {
 		t.Fatalf("claim should remain available after rollback: %v", err)
 	}
 }
@@ -219,8 +205,8 @@ func TestRefreshCacheFailureDoesNotRevokeClaim(t *testing.T) {
 	repo := NewEntryRepository(pool)
 	ctx := context.Background()
 	id := seedJob(t, pool, true)
-	cached := &model.SummaryCache{URLHash: SummaryURLHash("https://example.test/article"), CanonicalURL: "https://example.test/article", SummaryText: "old", Provider: "fake", Model: "fake", Version: "1"}
-	seedSummaryCache(t, pool, cached)
+	const url = "https://example.test/article"
+	testdb.SeedSummaryCache(t, pool, SummaryURLHash(url), url, "old cache")
 	claim, err := repo.ClaimJob(ctx, SummaryJob)
 	if err != nil {
 		t.Fatal(err)
@@ -240,8 +226,8 @@ func TestRefreshCacheFailureDoesNotRevokeClaim(t *testing.T) {
 	if entry.SummaryStatus != model.StatusProcessing {
 		t.Fatal("failed reset changed status")
 	}
-	result := &SummaryResult{Text: "completed", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}
-	if err := repo.CompleteSummary(ctx, claim, result, nil); err != nil {
+	result := &model.Summary{Text: "completed", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}
+	if err := repo.CompleteSummary(ctx, claim, result, false); err != nil {
 		t.Fatalf("failed reset revoked claim: %v", err)
 	}
 }
@@ -462,7 +448,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		CanonicalURL: "https://example.test/article", Domain: "example.test", SourceType: model.SourceTypeArticle,
 		Title: "Worker title", Description: "Worker description",
 	}
-	summary := &SummaryResult{Text: "Worker summary", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}
+	summary := &model.Summary{Text: "Worker summary", Provider: "fake", Model: "fake", Version: "1", GeneratedAt: time.Now()}
 
 	setup := func(t *testing.T, ready bool) (*pgxpool.Pool, *EntryRepository, uuid.UUID) {
 		t.Helper()
@@ -571,7 +557,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 			t.Fatalf("claim: %v %v", claim, err)
 		}
 		edit(t, repo, id, func(in *model.UpdateEntryInput) { in.SummaryText = model.Some(&userText) })
-		if err := repo.CompleteSummary(ctx, claim, summary, nil); !errors.Is(err, ErrClaimLost) {
+		if err := repo.CompleteSummary(ctx, claim, summary, false); !errors.Is(err, ErrClaimLost) {
 			t.Fatalf("completion after edit: %v", err)
 		}
 		entry, _ := repo.GetByID(ctx, id)
@@ -634,12 +620,42 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		}
 		notes := "just notes"
 		edit(t, repo, id, func(in *model.UpdateEntryInput) { in.Notes = model.Some(&notes) })
-		if err := repo.CompleteSummary(ctx, claim, summary, nil); err != nil {
+		if err := repo.CompleteSummary(ctx, claim, summary, false); err != nil {
 			t.Fatalf("notes-only edit revoked claim: %v", err)
 		}
 		entry, _ := repo.GetByID(ctx, id)
 		if entry.SummaryText == nil || *entry.SummaryText != summary.Text || entry.Notes == nil || *entry.Notes != notes {
 			t.Fatalf("summary=%v notes=%v, want worker summary and user notes", entry.SummaryText, entry.Notes)
 		}
+		entry, err = repo.Update(ctx, id, &model.UpdateEntryInput{SummaryText: model.Some(&userText)})
+		if err != nil || entry == nil || entry.SummaryProvider != nil || entry.SummaryModel != nil || entry.SummaryVersion != nil || entry.SummaryGeneratedAt != nil {
+			t.Fatalf("manual edit kept generated provenance: %v %v", entry, err)
+		}
 	})
+}
+
+func TestRefreshEligibilityAndDelete(t *testing.T) {
+	pool := testdb.New(t)
+	repo := NewEntryRepository(pool)
+	ctx := t.Context()
+	id := seedJob(t, pool, true)
+	entry, err := repo.ResetEnrichment(ctx, id)
+	if err != nil || entry == nil || entry.EnrichmentStatus != model.StatusPending {
+		t.Fatalf("reset: %v %v", entry, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE entries SET enrichment_status='skipped',summary_status='skipped' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ResetSummary(ctx, id); !errors.Is(err, ErrEnrichmentRequired) {
+		t.Fatalf("skipped entry: %v", err)
+	}
+	if stored, err := repo.GetByID(ctx, id); err != nil || stored == nil || stored.SummaryStatus != model.StatusSkipped {
+		t.Fatalf("unexpected change: %v %v", stored, err)
+	}
+	if key, err := repo.Delete(ctx, id); err != nil || key != entry.NormalizedURL {
+		t.Fatalf("delete: %q %v", key, err)
+	}
+	if err := repo.ResetSummary(ctx, id); !errors.Is(err, ErrEntryNotFound) {
+		t.Fatalf("deleted entry: %v", err)
+	}
 }

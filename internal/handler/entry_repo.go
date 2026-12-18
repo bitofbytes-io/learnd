@@ -14,14 +14,13 @@ type EntryRepo interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*model.Entry, error)
 	Create(ctx context.Context, input *model.CreateEntryInput) (*model.Entry, error)
 	Update(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error)
-	Delete(ctx context.Context, id uuid.UUID) error
+	Delete(ctx context.Context, id uuid.UUID) (string, error)
 	List(ctx context.Context, opts repository.ListOptions) ([]model.Entry, error)
 	CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error)
 	ListTags(ctx context.Context) ([]string, error)
 	GetLatestByNormalizedURL(ctx context.Context, normalizedURL string) (*repository.DuplicateEntry, error)
 	GetDuplicateCountsByNormalizedURL(ctx context.Context, normalizedURLs []string) (map[string]int, error)
-	ListByNormalizedURL(ctx context.Context, normalizedURL string) ([]model.Entry, error)
-	ResetEnrichment(ctx context.Context, id uuid.UUID) error
+	ResetEnrichment(ctx context.Context, id uuid.UUID) (*model.Entry, error)
 	ResetSummary(ctx context.Context, id uuid.UUID) error
 	RetryFailedJobs(ctx context.Context, includeSummaries bool) (repository.FailedJobs, error)
 }

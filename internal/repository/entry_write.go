@@ -58,7 +58,7 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 			set = append(set, field.column)
 		}
 	}
-	const summarySuperseded = `'summary_text' = ANY($10) AND summary_status IN ('pending', 'processing', 'failed') AND summary_text IS DISTINCT FROM $8`
+	const summarySuperseded = `'summary_text' = ANY($10) AND summary_text IS DISTINCT FROM $8`
 	query := fmt.Sprintf(`
 		UPDATE entries
 		SET tag = CASE WHEN 'tag' = ANY($10) THEN $2 ELSE tag END,
@@ -70,7 +70,6 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 		    summary_text = CASE WHEN 'summary_text' = ANY($10) THEN $8 ELSE summary_text END,
 		    source_type = COALESCE($9, source_type),
 		    occurred_at = CASE WHEN 'occurred_at' = ANY($10) THEN $11 ELSE occurred_at END,
-		    updated_at = NOW(),
 		    summary_status = CASE WHEN %[1]s THEN 'ok' ELSE summary_status END,
 		    summary_error = CASE WHEN %[1]s THEN NULL ELSE summary_error END,
 		    summary_provider = CASE WHEN %[1]s THEN NULL ELSE summary_provider END,
@@ -95,14 +94,17 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 	return entry, nil
 }
 
-// Delete removes an entry
-func (r *EntryRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM entries WHERE id = $1`
-	_, err := r.pool.Exec(ctx, query, id)
-	if err != nil {
-		return fmt.Errorf("failed to delete entry: %w", err)
+// Delete returns the key needed to update any remaining duplicate badges.
+func (r *EntryRepository) Delete(ctx context.Context, id uuid.UUID) (string, error) {
+	var key string
+	err := r.pool.QueryRow(ctx, `DELETE FROM entries WHERE id = $1 RETURNING normalized_url`, id).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrEntryNotFound
 	}
-	return nil
+	if err != nil {
+		return "", fmt.Errorf("failed to delete entry: %w", err)
+	}
+	return key, nil
 }
 
 // EnrichmentResult holds the result of URL enrichment
@@ -117,26 +119,19 @@ type EnrichmentResult struct {
 	MetadataJSON   []byte
 }
 
-// SummaryResult holds the result of summarization
-type SummaryResult struct {
-	Text        string
-	Provider    string
-	Model       string
-	Version     string
-	GeneratedAt time.Time
-}
-
 // ResetEnrichment resets enrichment status to pending
-func (r *EntryRepository) ResetEnrichment(ctx context.Context, id uuid.UUID) error {
+func (r *EntryRepository) ResetEnrichment(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
 	query := `
 		UPDATE entries
 		SET enrichment_status = 'pending', enrichment_error = NULL, enriched_at = NULL,
-            enrichment_claim_token = NULL, enrichment_lease_expires_at = NULL, updated_at = NOW()
-		WHERE id = $1
-	`
-	_, err := r.pool.Exec(ctx, query, id)
-	if err != nil {
-		return fmt.Errorf("failed to reset enrichment: %w", err)
+            enrichment_claim_token = NULL, enrichment_lease_expires_at = NULL
+		WHERE id = $1 RETURNING ` + entryColumns
+	entry, err := scanEntry(r.pool.QueryRow(ctx, query, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrEntryNotFound
 	}
-	return nil
+	if err != nil {
+		return nil, fmt.Errorf("failed to reset enrichment: %w", err)
+	}
+	return entry, nil
 }

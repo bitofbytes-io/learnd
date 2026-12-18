@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui"
 	"github.com/drywaters/learnd/internal/ui/pages"
 	"github.com/drywaters/learnd/internal/ui/partials"
@@ -84,22 +85,20 @@ func (h *EntryHandler) renderFailedBanner(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// renderDuplicateRows re-renders, out of band, every entry sharing
-// normalizedURL except skipID, so their duplicate counts stay current.
+// Bound the non-redirect response to one dashboard page. Badges still
+// include matches outside this page.
 func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Request, normalizedURL string, skipID uuid.UUID) {
 	if normalizedURL == "" {
 		return
 	}
-	duplicates, err := h.entryRepo.ListByNormalizedURL(r.Context(), normalizedURL)
+	duplicates, err := h.entryRepo.List(r.Context(), repository.ListOptions{NormalizedURL: normalizedURL, Limit: dashboardPageSize})
 	if err != nil {
 		return
 	}
-	for _, duplicate := range duplicates {
-		if duplicate.ID == skipID {
+	for _, duplicateView := range h.buildEntryViews(r.Context(), duplicates, "") {
+		if duplicateView.ID == skipID {
 			continue
 		}
-		duplicateView := h.entryView(&duplicate)
-		duplicateView.DuplicateCount = len(duplicates)
 		duplicateView.SwapOOB = true
 		if err := partials.EntryRow(duplicateView).Render(r.Context(), w); err != nil {
 			slog.Warn("response render stopped", "error", err)

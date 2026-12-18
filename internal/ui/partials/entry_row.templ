@@ -232,13 +232,8 @@ templ enrichmentStatus(entry ui.EntryView) {
 	}
 }
 
-// summaryStatus renders a status badge for an entry's summary stage when the entry's enrichment is complete.
-// 
-// When the entry's enrichment status is `StatusOK`:
-//   - `StatusPending`: renders a muted badge with the "Summary pending" title and a lines icon.
-//   - `StatusProcessing`: renders an animated muted badge with the "Summarizing..." title and a small spinner icon.
 templ summaryStatus(entry ui.EntryView) {
-	if entry.EnrichmentStatus == model.StatusOK {
+	if entry.EnrichmentStatus == model.StatusOK && (entry.SummaryEnabled || entry.SummaryStatus == model.StatusFailed) {
 		switch entry.SummaryStatus {
 			case model.StatusPending:
 				<span class="status-pending opacity-50" title="Summary pending">

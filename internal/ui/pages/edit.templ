@@ -218,6 +218,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 								<button
 									type="button"
 									hx-post={ fmt.Sprintf("/api/entries/%s/refresh-enrichment", entry.ID) }
+									hx-params="none"
 									hx-swap="none"
 									class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
 									title="Re-fetch metadata from source"
@@ -225,16 +226,21 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 									@components.RefreshIcon()
 									<span>Re-fetch</span>
 								</button>
-								<button
-									type="button"
-									hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
-									hx-swap="none"
-									class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
-									title="Regenerate AI summary"
-								>
-									@components.RefreshIcon()
-									<span>Re-summarize</span>
-								</button>
+								if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+									<button
+										type="button"
+										hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
+										hx-params="none"
+										hx-swap="none"
+										class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
+										title="Regenerate AI summary"
+									>
+										@components.RefreshIcon()
+										<span>Re-summarize</span>
+									</button>
+								} else if entry.SummaryEnabled {
+									<span class="text-xs">Re-summarize is available after a successful metadata fetch. Reload this page after fetching.</span>
+								}
 							</div>
 
 							<!-- Main actions (right side) -->
@@ -273,29 +279,29 @@ templ editScript() {
 		(function () {
 			const editForm = document.querySelector('form[hx-put]');
 			if (editForm) {
-				// A refresh may have finished or failed since the editor opened.
-				// Omit untouched text so only an intentional edit can supersede it.
-				const summary = editForm.elements.namedItem('summary');
-				const activity = editForm.elements.namedItem('occurred_at');
-				const offset = editForm.elements.namedItem('occurred_at_offset');
-				const initialActivity = activity.value;
-				const initialOffset = offset.value;
+				// Background jobs and other editors can change any untouched field.
+				const initial = new FormData(editForm);
+				const activity = editForm.elements.occurred_at;
+				const offset = editForm.elements.occurred_at_offset;
 				activity.addEventListener('input', function() {
 					// A changed wall time needs its own offset only if ambiguous.
-					offset.value = activity.value === initialActivity ? initialOffset : '';
+					offset.value = activity.value === initial.get(activity.name) ? initial.get(offset.name) : '';
 				});
 				editForm.addEventListener('htmx:configRequest', function(evt) {
 					if (evt.detail.elt !== editForm) {
 						return;
 					}
-					if (summary.value === summary.defaultValue) {
-						evt.detail.formData.delete('summary');
-					}
-					// A datetime picker displays whole seconds. Don't rewrite a
-					// stored timestamp, or supersede a concurrent edit, by accident.
-					if (activity.value === initialActivity && offset.value === initialOffset) {
-						evt.detail.formData.delete('occurred_at');
-						evt.detail.formData.delete('occurred_at_offset');
+					const data = evt.detail.formData;
+					// Keep the wall time and its offset together. Resubmitting an
+					// unchanged picker would also drop fractional seconds.
+					const timeChanged = activity.value !== initial.get(activity.name) ||
+						offset.value !== initial.get(offset.name);
+					for (const [name, value] of initial) {
+						if (name === activity.name || name === offset.name) {
+							if (!timeChanged) data.delete(name);
+						} else if (data.get(name) === value) {
+							data.delete(name);
+						}
 					}
 				});
 				editForm.addEventListener('htmx:afterRequest', function(evt) {

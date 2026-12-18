@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drywaters/learnd/internal/model"
 	"google.golang.org/genai"
 )
 
@@ -74,7 +75,7 @@ func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string,
 
 func (g *GeminiSummarizer) Model() string { return g.modelName }
 
-func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*Result, error) {
+func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*model.Summary, error) {
 	prompt := buildPrompt(input)
 
 	resp, err := g.client.Models.GenerateContent(ctx, g.modelName, genai.Text(prompt), g.config)
@@ -90,7 +91,7 @@ func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*Result,
 		return nil, fmt.Errorf("no text generated")
 	}
 
-	return &Result{
+	return &model.Summary{
 		Text:        text,
 		Provider:    geminiProvider,
 		Model:       g.Model(),

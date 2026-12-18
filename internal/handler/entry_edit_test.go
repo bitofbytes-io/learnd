@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/drywaters/learnd/internal/repository"
 	"github.com/google/uuid"
 )
 
@@ -71,9 +72,17 @@ func TestRefreshSummaryReturnsOnlyToast(t *testing.T) {
 	id := uuid.New()
 	mock := &mockEntryRepo{entry: createTestEntry(id)}
 	req := httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-summary", nil)
-	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	rec := serveEntry(t, setupTestHandler(mock, true), req, http.StatusOK)
 	if mock.resetSummaryID != id {
 		t.Errorf("ResetSummary(%s), want %s", mock.resetSummaryID, id)
 	}
 	checkEditToast(t, mock, rec, "Summary queued")
+
+	mock.resetSummaryID = uuid.Nil
+	serveEntry(t, setupTestHandler(mock, false), req, http.StatusUnprocessableEntity)
+	if mock.resetSummaryID != uuid.Nil {
+		t.Fatal("queued a summary without a provider")
+	}
+	mock.getErr = repository.ErrEnrichmentRequired
+	serveEntry(t, setupTestHandler(mock, true), req, http.StatusUnprocessableEntity)
 }

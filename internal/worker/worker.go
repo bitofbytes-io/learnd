@@ -20,8 +20,8 @@ import (
 
 // Worker processes entries in the background
 type Worker struct {
-	entryRepo      *repository.EntryRepository
-	cacheRepo      *repository.SummaryCacheRepository
+	entryRepo *repository.EntryRepository
+
 	enrichRegistry *enricher.Registry
 	summarizer     summarizer.Summarizer
 
@@ -42,7 +42,7 @@ type Config struct {
 // New creates a new background worker
 func New(
 	entryRepo *repository.EntryRepository,
-	cacheRepo *repository.SummaryCacheRepository,
+
 	enrichRegistry *enricher.Registry,
 	sum summarizer.Summarizer,
 	cfg Config,
@@ -56,7 +56,6 @@ func New(
 
 	return &Worker{
 		entryRepo:         entryRepo,
-		cacheRepo:         cacheRepo,
 		enrichRegistry:    enrichRegistry,
 		summarizer:        sum,
 		interval:          cfg.Interval,
@@ -70,9 +69,10 @@ func (w *Worker) Start(ctx context.Context) {
 	slog.Info("starting background worker", "interval", w.interval, "batch_size", w.batchSize)
 
 	ctx, w.cancel = context.WithCancel(ctx)
-	w.wg.Add(2)
-	go w.runLoop(ctx, repository.EnrichmentJob)
-	go w.runLoop(ctx, repository.SummaryJob)
+	w.wg.Go(func() { w.runLoop(ctx, repository.EnrichmentJob) })
+	if w.summarizer != nil {
+		w.wg.Go(func() { w.runLoop(ctx, repository.SummaryJob) })
+	}
 }
 
 // Stop gracefully stops the worker
@@ -87,8 +87,6 @@ func (w *Worker) Stop() {
 
 // runLoop processes jobs of one kind on every tick until ctx is cancelled.
 func (w *Worker) runLoop(ctx context.Context, kind repository.JobKind) {
-	defer w.wg.Done()
-
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 
@@ -158,34 +156,6 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 	ctx, cancel := context.WithTimeout(parent, w.processingTimeout)
 	defer cancel()
 	entry := claim.Entry
-	if entry.Title == nil && entry.Description == nil {
-		err := w.entryRepo.FinishJob(ctx, repository.SummaryJob, claim, model.StatusSkipped, nil)
-		w.saved(parent, repository.SummaryJob, claim, metrics.ResultSkipped, err)
-		return
-	}
-	canonicalURL := entry.SourceURL
-	if entry.CanonicalURL != nil {
-		canonicalURL = *entry.CanonicalURL
-	}
-	urlHash := repository.SummaryURLHash(canonicalURL)
-	if !claim.ForceRefresh {
-		cached, err := w.cacheRepo.GetByURLHash(ctx, urlHash)
-		if err != nil {
-			w.saved(parent, repository.SummaryJob, claim, metrics.ResultSuccess, err)
-			return
-		}
-		if cached != nil {
-			cancel()
-			saveCtx, cancelSave := context.WithTimeout(parent, 5*time.Second)
-			defer cancelSave()
-			err = w.entryRepo.CompleteSummary(saveCtx, claim, &repository.SummaryResult{
-				Text: cached.SummaryText, Provider: cached.Provider, Model: cached.Model,
-				Version: cached.Version, GeneratedAt: cached.CreatedAt,
-			}, nil)
-			w.saved(parent, repository.SummaryJob, claim, metrics.ResultSuccess, err)
-			return
-		}
-	}
 	input := summarizer.Input{SourceType: entry.SourceType}
 	if entry.Title != nil {
 		input.Title = *entry.Title
@@ -196,20 +166,32 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 	if entry.Tag != nil {
 		input.Tag = *entry.Tag
 	}
-	result, err := w.summarizer.Summarize(ctx, input)
-	cancel()
-	if err != nil {
-		w.finishError(parent, repository.SummaryJob, claim, err)
+	if strings.TrimSpace(input.Title) == "" && strings.TrimSpace(input.Description) == "" {
+		err := w.entryRepo.FinishJob(ctx, repository.SummaryJob, claim, model.StatusSkipped, nil)
+		w.saved(parent, repository.SummaryJob, claim, metrics.ResultSkipped, err)
 		return
 	}
+	var result *model.Summary
+	var err error
+	if !claim.ForceRefresh {
+		result, err = w.entryRepo.CachedSummary(ctx, claim)
+		if err != nil {
+			w.saved(parent, repository.SummaryJob, claim, metrics.ResultSuccess, err)
+			return
+		}
+	}
+	generate := result == nil
+	if generate {
+		result, err = w.summarizer.Summarize(ctx, input)
+		if err != nil {
+			w.finishError(parent, repository.SummaryJob, claim, err)
+			return
+		}
+	}
+	cancel()
 	saveCtx, cancelSave := context.WithTimeout(parent, 5*time.Second)
 	defer cancelSave()
-	err = w.entryRepo.CompleteSummary(saveCtx, claim, &repository.SummaryResult{
-		Text: result.Text, Provider: result.Provider, Model: result.Model, Version: result.Version, GeneratedAt: result.GeneratedAt,
-	}, &model.SummaryCache{
-		URLHash: urlHash, CanonicalURL: canonicalURL, SummaryText: result.Text,
-		Provider: result.Provider, Model: result.Model, Version: result.Version,
-	})
+	err = w.entryRepo.CompleteSummary(saveCtx, claim, result, generate)
 	w.saved(parent, repository.SummaryJob, claim, metrics.ResultSuccess, err)
 }
 

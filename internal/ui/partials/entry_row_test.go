@@ -41,6 +41,9 @@ func TestEntryRowPollsStatusOnlyWhileWorkIsPending(t *testing.T) {
 			if err := EntryRow(entry).Render(t.Context(), &b); err != nil {
 				t.Fatal(err)
 			}
+			if !tt.summaryEnabled && strings.Contains(b.String(), "Summary pending") {
+				t.Error("summary pending badge shown with no provider")
+			}
 			// Only inspect the row itself. Its action buttons also use hx-swap.
 			row, _, _ := strings.Cut(b.String(), ">")
 			for _, attr := range poll {

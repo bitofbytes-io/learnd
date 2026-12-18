@@ -115,7 +115,7 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 			req.Header.Set("HX-Current-URL", tt.currentURL)
 			rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
-			if mock.getID != id {
+			if tt.method == http.MethodGet && mock.getID != id {
 				t.Errorf("GetByID(%s), want %s", mock.getID, id)
 			}
 			if tt.method == http.MethodPost && mock.resetEnrichmentID != id {

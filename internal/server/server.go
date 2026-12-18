@@ -80,15 +80,7 @@ func (s *Server) Router() http.Handler {
 
 		// Entries
 		entryHandler := handler.NewEntryHandler(s.entryRepo, s.summaryEnabled, s.cfg.Location)
-		r.Get("/", entryHandler.CapturePage)
-		r.Post("/api/entries", entryHandler.Create)
-		r.Put("/api/entries/{id}", entryHandler.Update)
-		r.Delete("/api/entries/{id}", entryHandler.Delete)
-		r.Post("/api/entries/retry-failed", entryHandler.RetryFailed)
-		r.Post("/api/entries/{id}/refresh-enrichment", entryHandler.RefreshEnrichment)
-		r.Post("/api/entries/{id}/refresh-summary", entryHandler.RefreshSummary)
-		r.Get("/entries/{id}/status", entryHandler.Status)
-		r.Get("/entries/{id}/edit", entryHandler.EditPage)
+		entryHandler.RegisterRoutes(r)
 
 		// YouTube Takeout uploads come through the same authenticated routes.
 		importHandler := handler.NewYouTubeImportHandler(s.entryRepo, s.cfg.APIToken, s.cfg.Location)

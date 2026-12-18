@@ -40,7 +40,8 @@ type ListOptions struct {
 	// Failed keeps only entries whose enrichment or summary failed.
 	Failed bool
 	// ID narrows the filters to one entry, to check whether it still matches.
-	ID *uuid.UUID
+	ID            *uuid.UUID
+	NormalizedURL string
 }
 
 // filter returns the WHERE clause for the options' filters and its arguments,
@@ -63,6 +64,9 @@ func (opts ListOptions) filter() (string, []any) {
 	}
 	if opts.Failed {
 		conditions = append(conditions, `(enrichment_status = 'failed' OR summary_status = 'failed')`)
+	}
+	if opts.NormalizedURL != "" {
+		add(`normalized_url = $%d`, opts.NormalizedURL)
 	}
 	if opts.ID != nil {
 		add(`id = $%d`, *opts.ID)
@@ -118,25 +122,23 @@ func (r *EntryRepository) ListTags(ctx context.Context) ([]string, error) {
 
 // DuplicateEntry holds basic info about a duplicate match.
 type DuplicateEntry struct {
-	ID        uuid.UUID
 	CreatedAt time.Time
-	SourceURL string
-	Title     *string
+	Title     string
 }
 
 // GetLatestByNormalizedURL returns the most recent entry matching a normalized URL.
 func (r *EntryRepository) GetLatestByNormalizedURL(ctx context.Context, normalizedURL string) (*DuplicateEntry, error) {
 	query := `
-		SELECT id, created_at, source_url, title
+		SELECT created_at, COALESCE(title,'')
 		FROM entries
 		WHERE normalized_url = $1
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT 1
 	`
 
 	var entry DuplicateEntry
 	err := r.pool.QueryRow(ctx, query, normalizedURL).Scan(
-		&entry.ID, &entry.CreatedAt, &entry.SourceURL, &entry.Title,
+		&entry.CreatedAt, &entry.Title,
 	)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -181,17 +183,4 @@ func (r *EntryRepository) GetDuplicateCountsByNormalizedURL(ctx context.Context,
 	}
 
 	return counts, nil
-}
-
-// ListByNormalizedURL retrieves entries matching the normalized URL.
-func (r *EntryRepository) ListByNormalizedURL(ctx context.Context, normalizedURL string) ([]model.Entry, error) {
-	query := `SELECT ` + entryColumns + ` FROM entries WHERE normalized_url = $1 ORDER BY created_at DESC`
-
-	rows, err := r.pool.Query(ctx, query, normalizedURL)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list duplicates: %w", err)
-	}
-	defer rows.Close()
-
-	return scanEntries(rows)
 }

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/drywaters/learnd/internal/activitytime"
+	"errors"
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui/pages"
@@ -33,6 +33,19 @@ func NewEntryHandler(entryRepo EntryRepo, summaryEnabled bool, loc *time.Locatio
 	}
 }
 
+// RegisterRoutes mounts the dashboard and entry operations on an authenticated router.
+func (h *EntryHandler) RegisterRoutes(r chi.Router) {
+	r.Get("/", h.CapturePage)
+	r.Post("/api/entries", h.Create)
+	r.Put("/api/entries/{id}", h.Update)
+	r.Delete("/api/entries/{id}", h.Delete)
+	r.Post("/api/entries/retry-failed", h.RetryFailed)
+	r.Post("/api/entries/{id}/refresh-enrichment", h.RefreshEnrichment)
+	r.Post("/api/entries/{id}/refresh-summary", h.RefreshSummary)
+	r.Get("/entries/{id}/status", h.Status)
+	r.Get("/entries/{id}/edit", h.EditPage)
+}
+
 // Create handles creating a new entry
 func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -48,7 +61,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	occurredAt, err := activitytime.Parse(r.FormValue("occurred_at"), r.FormValue("occurred_at_offset"), h.loc)
+	fields, err := parseEntryFields(r.Form, h.loc)
 	if err != nil {
 		h.htmxError(w, err.Error())
 		return
@@ -69,38 +82,22 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if existing != nil {
-			title := ""
-			if existing.Title != nil && *existing.Title != "" {
-				title = *existing.Title
-			}
-
-			if err := partials.DuplicateWarning(true, title, existing.CreatedAt).Render(ctx, w); err != nil {
+			if err := partials.DuplicateWarning(true, existing.Title, existing.CreatedAt.In(h.loc)).Render(ctx, w); err != nil {
 				slog.Warn("response render stopped", "error", err)
 			}
 			return
 		}
 	}
 
-	// Parse optional fields
-	tag, err := parseTag(r.FormValue("tag"))
-	if err != nil {
-		h.htmxError(w, err.Error())
-		return
-	}
-	timeSpent := parseTimeSpentMinutes(r.FormValue("time_spent"))
-	quantity := parseQuantity(r.FormValue("quantity"))
-	notes := parseOptionalString(r.FormValue("notes"))
-
 	input := &model.CreateEntryInput{
 		SourceURL:        sourceURL,
-		OccurredAt:       occurredAt,
 		NormalizedURL:    normalizedURL,
-		Tag:              tag,
-		TimeSpentSeconds: timeSpent,
-		Quantity:         quantity,
-		Notes:            notes,
+		OccurredAt:       fields.OccurredAt.Value,
+		Tag:              fields.Tag.Value,
+		TimeSpentSeconds: fields.TimeSpentSeconds.Value,
+		Quantity:         fields.Quantity.Value,
+		Notes:            fields.Notes.Value,
 	}
-
 	entry, err := h.entryRepo.Create(ctx, input)
 	if err != nil {
 		h.htmxError(w, "Failed to create entry")
@@ -117,7 +114,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Entry-Created", "true")
 
 	// Trigger toast and return the new entry row
-	h.htmxToast(w, "Entry saved", &entry.ID, "")
+	h.htmxToast(w, "Entry saved", &entry.ID)
 
 	h.renderRow(w, r, entry)
 	h.renderDuplicateRows(w, r, entry.NormalizedURL, entry.ID)
@@ -149,14 +146,8 @@ func (h *EntryHandler) EditPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil {
-		slog.Error("failed to get entry", "handler", "EditPage", "id", id, "error", err)
-		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
-		return
-	}
+	entry := h.loadEntry(w, r, id)
 	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
 
@@ -189,46 +180,21 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input := &model.UpdateEntryInput{
-		TimeSpentSeconds: formOptional(r, "time_spent", parseTimeSpentMinutes),
-		Quantity:         formOptional(r, "quantity", parseQuantity),
-		Notes:            formOptional(r, "notes", parseOptionalString),
-		Title:            formOptional(r, "title", parseOptionalString),
-		Description:      formOptional(r, "description", parseOptionalString),
-		SummaryText:      formOptional(r, "summary", parseOptionalString),
-		SourceType:       parseSourceType(r.FormValue("source_type")),
-	}
-	if _, sent := r.Form["tag"]; sent {
-		tag, err := parseTag(r.Form.Get("tag"))
-		if err != nil {
-			h.htmxError(w, err.Error())
-			return
-		}
-		input.Tag = model.Some(tag)
-	}
-	_, sentActivity := r.Form["occurred_at"]
-	if sentActivity || r.Form.Get("occurred_at_offset") != "" {
-		occurredAt, err := activitytime.Parse(r.Form.Get("occurred_at"), r.Form.Get("occurred_at_offset"), h.loc)
-		if err != nil {
-			h.htmxError(w, err.Error())
-			return
-		}
-		input.OccurredAt = model.Some(occurredAt)
+	input, err := parseEntryFields(r.Form, h.loc)
+	if err != nil {
+		h.htmxError(w, err.Error())
+		return
 	}
 
 	entry, err := h.entryRepo.Update(ctx, id, input)
-	if err != nil {
-		slog.Error("failed to update entry", "handler", "Update", "id", id, "error", err)
-		http.Error(w, "Failed to update entry", http.StatusInternalServerError)
+	if err == nil && entry == nil {
+		err = repository.ErrEntryNotFound
+	}
+	if !entryResult(w, id, err, "update entry") {
 		return
 	}
-	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
-		return
-	}
-
 	slog.Info("entry updated", "entry_id", entry.ID)
-	h.htmxToast(w, "Entry updated", &entry.ID, "")
+	h.htmxToast(w, "Entry updated", &entry.ID)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -241,27 +207,8 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil {
-		slog.Error("failed to get entry", "handler", "Delete", "id", id, "error", err)
-		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
-		return
-	}
-	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
-		return
-	}
-
-	normalizedURL := entry.NormalizedURL
-	if normalizedURL == "" {
-		if normalized, err := urlutil.NormalizeURL(entry.SourceURL); err == nil {
-			normalizedURL = normalized
-		}
-	}
-
-	if err := h.entryRepo.Delete(ctx, id); err != nil {
-		slog.Error("failed to delete entry", "handler", "Delete", "id", id, "error", err)
-		http.Error(w, "Failed to delete entry", http.StatusInternalServerError)
+	normalizedURL, err := h.entryRepo.Delete(ctx, id)
+	if !entryResult(w, id, err, "delete entry") {
 		return
 	}
 	slog.Info("entry deleted", "entry_id", id)
@@ -272,7 +219,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.htmxToast(w, "Entry deleted", &id, "")
+	h.htmxToast(w, "Entry deleted", &id)
 
 	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{})
 	if err != nil {
@@ -296,25 +243,12 @@ func (h *EntryHandler) RefreshEnrichment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := h.entryRepo.ResetEnrichment(ctx, id); err != nil {
-		slog.Error("failed to reset enrichment", "handler", "RefreshEnrichment", "id", id, "error", err)
-		http.Error(w, "Failed to reset enrichment", http.StatusInternalServerError)
+	entry, err := h.entryRepo.ResetEnrichment(ctx, id)
+	if !entryResult(w, id, err, "reset enrichment") {
 		return
 	}
-
-	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil {
-		slog.Error("failed to get entry", "handler", "RefreshEnrichment", "id", id, "error", err)
-		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
-		return
-	}
-	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
-		return
-	}
-
 	slog.Info("entry enrichment queued", "entry_id", id)
-	h.htmxToast(w, "Enrichment queued", &id, "")
+	h.htmxToast(w, "Enrichment queued", &id)
 	h.renderRow(w, r, entry)
 	h.renderFailedBanner(w, r)
 }
@@ -330,25 +264,20 @@ func (h *EntryHandler) RefreshSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.entryRepo.ResetSummary(ctx, id); err != nil {
-		slog.Error("failed to reset summary", "handler", "RefreshSummary", "id", id, "error", err)
-		http.Error(w, "Failed to reset summary", http.StatusInternalServerError)
+	if !h.summaryEnabled {
+		h.htmxError(w, "Automatic summaries are disabled")
 		return
 	}
-
-	entry, err := h.entryRepo.GetByID(ctx, id)
-	if err != nil {
-		slog.Error("failed to get entry", "handler", "RefreshSummary", "id", id, "error", err)
-		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
+	err := h.entryRepo.ResetSummary(ctx, id)
+	if errors.Is(err, repository.ErrEnrichmentRequired) {
+		h.htmxError(w, err.Error())
 		return
 	}
-	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
+	if !entryResult(w, id, err, "reset summary") {
 		return
 	}
-
 	slog.Info("entry summary queued", "entry_id", id)
-	h.htmxToast(w, "Summary queued", &id, "")
+	h.htmxToast(w, "Summary queued", &id)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -365,7 +294,7 @@ func (h *EntryHandler) RetryFailed(w http.ResponseWriter, r *http.Request) {
 	slog.Info("failed jobs requeued", "enrichment", requeued.Enrichment, "summary", requeued.Summary)
 
 	if requeued.Enrichment+requeued.Summary == 0 {
-		h.htmxToast(w, "No failed entries to retry", nil, "")
+		h.htmxToast(w, "No failed entries to retry", nil)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -384,14 +313,8 @@ func (h *EntryHandler) Status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.entryRepo.GetByID(r.Context(), id)
-	if err != nil {
-		slog.Error("failed to get entry", "handler", "Status", "id", id, "error", err)
-		http.Error(w, "Failed to get entry", http.StatusInternalServerError)
-		return
-	}
+	entry := h.loadEntry(w, r, id)
 	if entry == nil {
-		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
 
@@ -427,6 +350,30 @@ func (h *EntryHandler) matchesDashboardFilter(r *http.Request, id uuid.UUID) boo
 		return true
 	}
 	return count > 0
+}
+
+func (h *EntryHandler) loadEntry(w http.ResponseWriter, r *http.Request, id uuid.UUID) *model.Entry {
+	entry, err := h.entryRepo.GetByID(r.Context(), id)
+	if err == nil && entry == nil {
+		err = repository.ErrEntryNotFound
+	}
+	if !entryResult(w, id, err, "get entry") {
+		return nil
+	}
+	return entry
+}
+
+func entryResult(w http.ResponseWriter, id uuid.UUID, err error, action string) bool {
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, repository.ErrEntryNotFound) {
+		http.Error(w, "Entry not found", http.StatusNotFound)
+	} else {
+		slog.Error("failed to "+action, "id", id, "error", err)
+		http.Error(w, "Failed to "+action, http.StatusInternalServerError)
+	}
+	return false
 }
 
 // parseEntryID reads the {id} route parameter. When it is not a UUID it writes
