@@ -51,6 +51,9 @@ func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
 		if gotRow := strings.Contains(body, `id="entry-`+id.String()+`"`); gotRow != wantRow {
 			t.Errorf("Status(%s) rendered row = %v, want %v", currentURL, gotRow, wantRow)
 		}
+		if refresh := rec.Header().Get("HX-Trigger-After-Swap") == "refreshEntries"; refresh == wantRow {
+			t.Errorf("unexpected list refresh for %q", currentURL)
+		}
 		// The failed count still updates when the row leaves the filter.
 		if !strings.Contains(body, `hx-swap-oob="outerHTML"`) || !strings.Contains(body, "1 entry failed to process") {
 			t.Errorf("Status(%s) missing out-of-band banner: %s", currentURL, body)

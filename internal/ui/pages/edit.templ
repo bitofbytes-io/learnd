@@ -78,48 +78,9 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										<label for="tag" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
 											Tag
 										</label>
-										<input
-											type="text"
-											id="tag"
-											name="tag"
-											value={ safeString(entry.Tag) }
-											class="input-field w-full text-sm"
-											placeholder="ai"
-											pattern="[a-z0-9\-]*"
-											title="Lowercase letters, numbers, and hyphens only"
-											autocomplete="off"
-											list={ tagSuggestionsID }
-										/>
-										@tagSuggestions(tags)
+										@tagInput(entry.Tag, tags, true)
 									</div>
-									<div class="sm:w-32">
-										<label for="time_spent" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-											Time (min)
-										</label>
-										<input
-											type="number"
-											id="time_spent"
-											name="time_spent"
-											value={ formatTimeSpentMinutes(entry.TimeSpentSeconds) }
-											class="input-field w-full text-sm"
-											placeholder="30"
-											min="1"
-										/>
-									</div>
-									<div class="sm:w-32">
-										<label for="quantity" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-											Quantity
-										</label>
-										<input
-											type="number"
-											id="quantity"
-											name="quantity"
-											value={ formatQuantity(entry.Quantity) }
-											class="input-field w-full text-sm"
-											placeholder="e.g. pages"
-											min="1"
-										/>
-									</div>
+									@timeAndQuantity(entry.TimeSpentSeconds, entry.Quantity)
 								</div>
 
 								<div>
@@ -132,7 +93,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										class="input-field w-full text-sm"
 										rows="2"
 										placeholder="Optional notes..."
-									>{ safeString(entry.Notes) }</textarea>
+									>{ ui.StringValue(entry.Notes) }</textarea>
 								</div>
 							</div>
 						</div>
@@ -152,7 +113,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										type="text"
 										id="title"
 										name="title"
-										value={ safeString(entry.Title) }
+										value={ ui.StringValue(entry.Title) }
 										class="input-field w-full"
 										placeholder="Entry title"
 										autocomplete="off"
@@ -167,7 +128,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										type="text"
 										id="description"
 										name="description"
-										value={ safeString(entry.Description) }
+										value={ ui.StringValue(entry.Description) }
 										class="input-field w-full"
 										placeholder="Entry description..."
 									/>
@@ -183,7 +144,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										class="input-field w-full"
 										rows="4"
 										placeholder="AI-generated or custom summary..."
-									>{ safeString(entry.SummaryText) }</textarea>
+									>{ ui.StringValue(entry.SummaryText) }</textarea>
 								</div>
 							</div>
 						</div>
@@ -203,11 +164,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 									name="source_type"
 									class="input-field input-select w-full"
 								>
-									<option value="youtube" selected?={ entry.SourceType == model.SourceTypeYouTube }>YouTube</option>
-									<option value="podcast" selected?={ entry.SourceType == model.SourceTypePodcast }>Podcast</option>
-									<option value="article" selected?={ entry.SourceType == model.SourceTypeArticle }>Article</option>
-									<option value="doc" selected?={ entry.SourceType == model.SourceTypeDoc }>Documentation</option>
-									<option value="other" selected?={ entry.SourceType == model.SourceTypeOther }>Other</option>
+									@sourceOptions(entry.SourceType)
 								</select>
 							</div>
 						</div>
@@ -313,27 +270,6 @@ templ editScript() {
 			}
 		})();
 	</script>
-}
-
-func safeString(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-func formatTimeSpentMinutes(seconds *int) string {
-	if seconds == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *seconds/60)
-}
-
-func formatQuantity(q *int) string {
-	if q == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *q)
 }
 
 func truncateURL(url string, maxLen int) string {

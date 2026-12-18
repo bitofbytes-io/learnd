@@ -1,15 +1,15 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"time"
 
-	"errors"
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
+	"github.com/drywaters/learnd/internal/ui"
 	"github.com/drywaters/learnd/internal/ui/pages"
 	"github.com/drywaters/learnd/internal/ui/partials"
 	"github.com/drywaters/learnd/internal/urlutil"
@@ -110,7 +110,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// Trigger toast and return the new entry row
 	h.htmxToast(w, "Entry saved", &entry.ID)
 
-	h.renderRow(w, r, entry)
+	h.renderRow(w, r, entry, "")
 	h.renderDuplicateRows(w, r, entry.NormalizedURL, entry.ID)
 
 	// Render OOB swap to remove empty state
@@ -243,8 +243,7 @@ func (h *EntryHandler) RefreshEnrichment(w http.ResponseWriter, r *http.Request)
 	}
 	slog.Info("entry enrichment queued", "entry_id", id)
 	h.htmxToast(w, "Enrichment queued", &id)
-	h.renderRow(w, r, entry)
-	h.renderFailedBanner(w, r)
+	h.renderRowUpdate(w, r, entry)
 }
 
 // RefreshSummary resets summary status to pending. Its only caller, the edit
@@ -312,27 +311,13 @@ func (h *EntryHandler) Status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enrichment or an edit elsewhere can move an entry out of the dashboard's
-	// filters; an empty body removes its row.
-	if !h.matchesDashboardFilter(r, id) {
-		w.WriteHeader(http.StatusOK)
-		h.renderFailedBanner(w, r)
-		return
-	}
-
-	h.renderRow(w, r, entry)
-	h.renderFailedBanner(w, r)
+	h.renderRowUpdate(w, r, entry)
 }
 
 // matchesDashboardFilter reports whether entry id still matches the filters of
 // the dashboard that sent the request. It reports true when the request is not
 // from a filtered dashboard or the check fails, so the row keeps updating.
-func (h *EntryHandler) matchesDashboardFilter(r *http.Request, id uuid.UUID) bool {
-	parsed, err := url.Parse(dashboardReturnTo(r))
-	if err != nil {
-		return true
-	}
-	filter := parseDashboardFilter(parsed.Query())
+func (h *EntryHandler) matchesDashboardFilter(r *http.Request, id uuid.UUID, filter ui.DashboardFilter) bool {
 	if !filter.Active() {
 		return true
 	}

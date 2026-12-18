@@ -5,12 +5,11 @@ import (
 	"time"
 )
 
-// Divide performs integer division safely, returning 0 if divisor is 0
-func Divide(a, b int) int {
-	if b == 0 {
-		return 0
+func StringValue(s *string) string {
+	if s == nil {
+		return ""
 	}
-	return a / b
+	return *s
 }
 
 // FormatDuration formats seconds into human-readable duration (e.g., "1h 30m")

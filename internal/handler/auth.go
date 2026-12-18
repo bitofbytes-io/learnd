@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -9,10 +8,9 @@ import (
 	"unicode"
 
 	"github.com/drywaters/learnd/internal/metrics"
+	"github.com/drywaters/learnd/internal/middleware"
 	"github.com/drywaters/learnd/internal/ui/pages"
 )
-
-const cookieName = "learnd_session"
 
 // AuthHandler handles authentication
 type AuthHandler struct {
@@ -31,11 +29,9 @@ func NewAuthHandler(apiToken string, secureCookies bool) *AuthHandler {
 // LoginPage renders the login page
 func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	// If already authenticated via valid cookie, redirect to home
-	if cookie, err := r.Cookie(cookieName); err == nil {
-		if constantTimeEqual(cookie.Value, h.apiToken) {
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
+	if cookie, err := r.Cookie(middleware.SessionCookieName); err == nil && middleware.TokenMatches(cookie.Value, h.apiToken) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
 	}
 
 	errorType := r.URL.Query().Get("error")
@@ -48,39 +44,26 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 
 // Login handles the login form submission
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	reject := func(reason string) {
+		slog.Info("login failed", "reason", reason)
+		metrics.LoginFailure(reason)
+		http.Redirect(w, r, "/login?error="+reason, http.StatusSeeOther)
+	}
 	if err := r.ParseForm(); err != nil {
-		slog.Info("login failed", "reason", "invalid_request")
-		metrics.LoginFailure(metrics.ReasonInvalidRequest)
-		http.Redirect(w, r, "/login?error=invalid_request", http.StatusSeeOther)
+		reject(metrics.ReasonInvalidRequest)
 		return
 	}
-
 	apiKey := r.FormValue("api_key")
 	if apiKey == "" {
-		slog.Info("login failed", "reason", "missing_key")
-		metrics.LoginFailure(metrics.ReasonMissingKey)
-		http.Redirect(w, r, "/login?error=missing_key", http.StatusSeeOther)
+		reject(metrics.ReasonMissingKey)
+		return
+	}
+	if !middleware.TokenMatches(apiKey, h.apiToken) {
+		reject(metrics.ReasonInvalidKey)
 		return
 	}
 
-	// Validate the API token with constant-time comparison
-	if !constantTimeEqual(apiKey, h.apiToken) {
-		slog.Info("login failed", "reason", "invalid_key")
-		metrics.LoginFailure(metrics.ReasonInvalidKey)
-		http.Redirect(w, r, "/login?error=invalid_key", http.StatusSeeOther)
-		return
-	}
-
-	// Set the session cookie with the token value
-	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is operator-configurable for local HTTP; HttpOnly and SameSite stay enabled.
-		Name:     cookieName,
-		Value:    h.apiToken,
-		Path:     "/",
-		MaxAge:   90 * 24 * 60 * 60, // 90 days
-		HttpOnly: true,
-		Secure:   h.secureCookies,
-		SameSite: http.SameSiteLaxMode,
-	})
+	middleware.SetSessionCookie(w, h.apiToken, h.secureCookies)
 
 	// Redirect to the original URL if provided, otherwise home
 	redirectURL := r.FormValue("redirect")
@@ -115,21 +98,7 @@ func sanitizeRedirectForLog(rawURL string) string {
 
 // Logout clears the session cookie
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	// Clear the cookie
-	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is operator-configurable for local HTTP; HttpOnly and SameSite stay enabled.
-		Name:     cookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   h.secureCookies,
-		SameSite: http.SameSiteLaxMode,
-	})
+	middleware.SetSessionCookie(w, "", h.secureCookies)
 	slog.Info("logout")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-// constantTimeEqual performs a constant-time comparison to prevent timing attacks.
-func constantTimeEqual(a, b string) bool {
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

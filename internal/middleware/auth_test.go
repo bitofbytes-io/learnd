@@ -6,93 +6,51 @@ import (
 	"testing"
 )
 
-func TestAuthAllowsValidBearerWithoutOrigin(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", nil)
-	req.Header.Set("Authorization", "Bearer secret")
-	rec := httptest.NewRecorder()
-	called := false
-
-	Auth("secret", false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	})).ServeHTTP(rec, req)
-
-	if !called || rec.Code != http.StatusNoContent {
-		t.Fatalf("called=%t status=%d", called, rec.Code)
+func TestAuth(t *testing.T) {
+	const origin = "http://learnd.example"
+	for _, tt := range []struct {
+		name, bearer, cookie, origin string
+		status                       int
+	}{
+		{"bearer without origin", "Bearer secret", "", "", http.StatusNoContent},
+		{"bad bearer takes precedence", "Bearer wrong", "secret", origin, http.StatusUnauthorized},
+		{"missing origin", "", "secret", "", http.StatusForbidden},
+		{"same origin", "", "secret", origin, http.StatusNoContent},
+		{"stale cookie", "", "old", origin, http.StatusSeeOther},
+		{"no credentials", "", "", origin, http.StatusSeeOther},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, origin+"/api/entries", nil)
+			req.Header.Set("Authorization", tt.bearer)
+			req.Header.Set("Origin", tt.origin)
+			if tt.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tt.cookie})
+			} // #nosec G124 -- request fixture.
+			rec := httptest.NewRecorder()
+			called := false
+			Auth("secret", true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })).ServeHTTP(rec, req)
+			if rec.Code != tt.status || called != (tt.status == http.StatusNoContent) {
+				t.Errorf("status=%d called=%t", rec.Code, called)
+			}
+			if tt.cookie == "old" {
+				cookies := rec.Result().Cookies()
+				if len(cookies) != 1 || cookies[0].MaxAge >= 0 || !cookies[0].Secure {
+					t.Error("stale cookie not cleared")
+				}
+			}
+		})
 	}
 }
 
-func TestAuthRejectsInvalidBearer(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", nil)
-	req.Header.Set("Authorization", "Bearer wrong")
-	rec := httptest.NewRecorder()
-
-	Auth("secret", false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("handler should not be called")
-	})).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestAuthRejectsCookieUnsafeMethodWithoutOrigin(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "http://learnd.example/api/entries", nil)
-	req.AddCookie(&http.Cookie{Name: cookieName, Value: "secret"}) // #nosec G124 -- request cookie fixture; browser response flags are not transmitted here.
-	rec := httptest.NewRecorder()
-
-	Auth("secret", false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("handler should not be called")
-	})).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
-	}
-}
-
-func TestAuthAllowsCookieUnsafeMethodWithSameOrigin(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "http://learnd.example/api/entries", nil)
-	req.Header.Set("Origin", "http://learnd.example")
-	req.AddCookie(&http.Cookie{Name: cookieName, Value: "secret"}) // #nosec G124 -- request cookie fixture; browser response flags are not transmitted here.
-	rec := httptest.NewRecorder()
-	called := false
-
-	Auth("secret", false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	})).ServeHTTP(rec, req)
-
-	if !called || rec.Code != http.StatusNoContent {
-		t.Fatalf("called=%t status=%d", called, rec.Code)
-	}
-}
-
-func TestSameOriginAllowsForwardedHTTPSOrigin(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "http://learnd.example/login", nil)
-	req.Host = "learnd.example"
-	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Header.Set("Origin", "https://learnd.example")
-	rec := httptest.NewRecorder()
-
-	SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
-	}
-}
-
-func TestSameOriginRejectsCrossSiteOrigin(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "http://learnd.example/login", nil)
-	req.Header.Set("Origin", "https://evil.example")
-	rec := httptest.NewRecorder()
-
-	SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("handler should not be called")
-	})).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
+func TestSameOrigin(t *testing.T) {
+	for origin, want := range map[string]int{"https://learnd.example": http.StatusNoContent, "https://evil.example": http.StatusForbidden} {
+		req := httptest.NewRequest(http.MethodPost, "http://learnd.example/login", nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("origin %s: status=%d, want %d", origin, rec.Code, want)
+		}
 	}
 }

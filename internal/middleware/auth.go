@@ -10,7 +10,7 @@ import (
 	"github.com/drywaters/learnd/internal/metrics"
 )
 
-const cookieName = "learnd_session"
+const SessionCookieName = "learnd_session"
 
 // Auth middleware validates requests using either Bearer token or cookie.
 // Programmatic clients (iOS Shortcuts, CLI) use Authorization: Bearer <token>.
@@ -20,11 +20,9 @@ func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Check Authorization header first (for programmatic access)
 			if authHeader := r.Header.Get("Authorization"); authHeader != "" {
-				if token, ok := strings.CutPrefix(authHeader, "Bearer "); ok {
-					if constantTimeEqual(token, apiToken) {
-						next.ServeHTTP(w, r)
-						return
-					}
+				if token, ok := strings.CutPrefix(authHeader, "Bearer "); ok && TokenMatches(token, apiToken) {
+					next.ServeHTTP(w, r)
+					return
 				}
 				// Invalid bearer token
 				slog.Info("api authentication failed", "reason", "invalid_bearer_token", "path", r.URL.Path)
@@ -40,26 +38,18 @@ func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
 				return
 			}
 
-			cookie, err := r.Cookie(cookieName)
+			cookie, err := r.Cookie(SessionCookieName)
 			if err != nil {
 				slog.Info("browser authentication required", "path", r.URL.Path)
 				redirectToLogin(w, r)
 				return
 			}
 
-			if !constantTimeEqual(cookie.Value, apiToken) {
+			if !TokenMatches(cookie.Value, apiToken) {
 				// Invalid cookie, clear it and redirect
 				slog.Info("browser authentication failed", "reason", "invalid_cookie", "path", r.URL.Path)
 				metrics.LoginFailure(metrics.ReasonInvalidCookie)
-				http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is operator-configurable for local HTTP; HttpOnly and SameSite stay enabled.
-					Name:     cookieName,
-					Value:    "",
-					Path:     "/",
-					MaxAge:   -1,
-					HttpOnly: true,
-					Secure:   secureCookies,
-					SameSite: http.SameSiteLaxMode,
-				})
+				SetSessionCookie(w, "", secureCookies)
 				redirectToLogin(w, r)
 				return
 			}
@@ -69,8 +59,20 @@ func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
 	}
 }
 
-// constantTimeEqual performs a constant-time comparison to prevent timing attacks.
-func constantTimeEqual(a, b string) bool {
+// SetSessionCookie issues a session or expires it when value is empty.
+func SetSessionCookie(w http.ResponseWriter, value string, secure bool) {
+	maxAge := 90 * 24 * 60 * 60
+	if value == "" {
+		maxAge = -1
+	}
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is configurable for local HTTP.
+		Name: SessionCookieName, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// TokenMatches performs a constant-time comparison to prevent timing attacks.
+func TokenMatches(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 

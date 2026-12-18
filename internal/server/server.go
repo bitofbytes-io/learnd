@@ -37,7 +37,6 @@ func (s *Server) Router() http.Handler {
 	// Middleware
 	r.Use(middleware.SecurityHeaders)
 	r.Use(chimw.RequestID)
-	r.Use(middleware.Logger)
 	// Before Recoverer, so a recovered panic is still counted as a 500.
 	r.Use(metrics.Middleware)
 	r.Use(chimw.Recoverer)

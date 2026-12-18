@@ -59,20 +59,26 @@ func (h *EntryHandler) buildEntryViews(ctx context.Context, entries []model.Entr
 }
 
 // renderRow writes the entry's row, keeping the dashboard page in its edit link.
-func (h *EntryHandler) renderRow(w http.ResponseWriter, r *http.Request, entry *model.Entry) {
-	entryView := h.buildEntryViews(r.Context(), []model.Entry{*entry}, dashboardReturnTo(r))[0]
+func (h *EntryHandler) renderRow(w http.ResponseWriter, r *http.Request, entry *model.Entry, returnTo string) {
+	entryView := h.buildEntryViews(r.Context(), []model.Entry{*entry}, returnTo)[0]
 	if err := partials.EntryRow(entryView).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return
 	}
 }
 
-// renderFailedBanner re-renders the dashboard's failed-jobs banner out of band,
-// so its count follows the rows as they fail or are retried.
-func (h *EntryHandler) renderFailedBanner(w http.ResponseWriter, r *http.Request) {
+// A status change may remove the row from a filtered page. Refresh the
+// count and pagination too, without discarding the capture form.
+func (h *EntryHandler) renderRowUpdate(w http.ResponseWriter, r *http.Request, entry *model.Entry) {
+	returnTo := dashboardReturnTo(r)
 	var filter ui.DashboardFilter
-	if parsed, err := url.Parse(dashboardReturnTo(r)); err == nil {
+	if parsed, err := url.Parse(returnTo); err == nil {
 		filter = parseDashboardFilter(parsed.Query())
+	}
+	if h.matchesDashboardFilter(r, entry.ID, filter) {
+		h.renderRow(w, r, entry, returnTo)
+	} else {
+		w.Header().Set("HX-Trigger-After-Swap", "refreshEntries")
 	}
 	failed := h.failedEntryCount(r.Context())
 	if err := pages.FailedJobsBanner(filter, failed, true).Render(r.Context(), w); err != nil {

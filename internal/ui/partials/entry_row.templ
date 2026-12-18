@@ -1,6 +1,7 @@
 package partials
 
 import (
+	"cmp"
 	"time"
 	"fmt"
 	"net/url"
@@ -18,13 +19,6 @@ func needsPolling(entry ui.EntryView) bool {
 	// summarizer is configured; otherwise they stay pending indefinitely.
 	return entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK &&
 		(entry.SummaryStatus == model.StatusPending || entry.SummaryStatus == model.StatusProcessing)
-}
-
-func safeString(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 func editURL(entry ui.EntryView) string {
@@ -46,11 +40,7 @@ templ entryStatusIcons(entry ui.EntryView) {
 	</div>
 }
 
-// EntryRow creates a templ.Component that renders a single entry row showing status badges, primary link/title, metadata, tags, optional notes and summary, and action controls.
-// 
-// The rendered markup includes enrichment and summary status badges and will add polling attributes when the entry requires periodic status updates.
-// Metadata may include created date, time spent, quantity, and either a duration (for audio/video) or a read time. Tags, source domain, and a duplicate-count badge are shown when present.
-// When enrichment has failed a "Retry" action is rendered that posts to the enrichment refresh endpoint; a "Delete" action is always rendered and issues a delete request with user confirmation.
+// EntryRow renders a dashboard entry and polls only while work can progress.
 templ EntryRow(entry ui.EntryView) {
 	<div
 		id={ fmt.Sprintf("entry-%s", entry.ID) }
@@ -68,6 +58,7 @@ templ EntryRow(entry ui.EntryView) {
 		<div class="flex-grow min-w-0">
 			<div class="flex items-center gap-2 mb-1">
 				@entryStatusIcons(entry)
+				{{ title := cmp.Or(ui.StringValue(entry.Title), entry.SourceURL) }}
 				if entry.SourceHref != "" {
 					<a
 						href={ templ.SafeURL(entry.SourceHref) }
@@ -76,22 +67,14 @@ templ EntryRow(entry ui.EntryView) {
 						class="text-sm font-medium truncate hover:underline"
 						style="color: var(--color-ink);"
 					>
-						if entry.Title != nil && *entry.Title != "" {
-							{ *entry.Title }
-						} else {
-							{ entry.SourceURL }
-						}
+						{ title }
 					</a>
 				} else {
 					<span
 						class="text-sm font-medium truncate"
 						style="color: var(--color-ink);"
 					>
-						if entry.Title != nil && *entry.Title != "" {
-							{ *entry.Title }
-						} else {
-							{ entry.SourceURL }
-						}
+						{ title }
 					</span>
 				}
 			</div>
@@ -107,7 +90,7 @@ templ EntryRow(entry ui.EntryView) {
 
 					if entry.TimeSpentSeconds != nil {
 						<span>
-							{ fmt.Sprintf("Time: %dm", ui.Divide(*entry.TimeSpentSeconds, 60)) }
+							{ fmt.Sprintf("Time: %dm", *entry.TimeSpentSeconds / 60) }
 						</span>
 					}
 
@@ -147,11 +130,6 @@ templ EntryRow(entry ui.EntryView) {
 					</span>
 				}
 
-				if entry.TimeSpentSeconds != nil {
-					<span style="color: var(--color-ink-lighter);">
-						{ ui.FormatDuration(entry.TimeSpentSeconds) }
-					</span>
-				}
 			</div>
 
 
@@ -226,7 +204,7 @@ templ enrichmentStatus(entry ui.EntryView) {
 				@components.CheckIcon()
 			</span>
 		case model.StatusFailed:
-			<span class="status-failed" title={ fmt.Sprintf("Enrichment failed: %s", safeString(entry.EnrichmentError)) }>
+			<span class="status-failed" title={ fmt.Sprintf("Enrichment failed: %s", ui.StringValue(entry.EnrichmentError)) }>
 				@components.XIcon()
 			</span>
 	}
@@ -244,7 +222,7 @@ templ summaryStatus(entry ui.EntryView) {
 					@components.SpinnerIconSmall()
 				</span>
 			case model.StatusFailed:
-				<span class="status-failed" title={ fmt.Sprintf("Summary failed: %s", safeString(entry.SummaryError)) }>
+				<span class="status-failed" title={ fmt.Sprintf("Summary failed: %s", ui.StringValue(entry.SummaryError)) }>
 					@components.XIcon()
 				</span>
 		}

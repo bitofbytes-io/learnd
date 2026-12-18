@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -45,15 +46,11 @@ var knownMethods = map[string]bool{
 	http.MethodTrace:   true,
 }
 
-// Middleware records http_requests_total and http_request_duration_seconds.
+// Middleware measures each response once for access logs and HTTP metrics.
 // It must run inside a chi router so the matched route pattern, not the raw
 // path, becomes the route label.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if skippedPaths[r.URL.Path] {
-			next.ServeHTTP(w, r)
-			return
-		}
 		start := time.Now()
 		ww := chimw.NewWrapResponseWriter(w, r.ProtoMajor)
 
@@ -62,13 +59,18 @@ func Middleware(next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
+			duration := time.Since(start)
+			logRequest(r, status, ww.BytesWritten(), duration)
+			if skippedPaths[r.URL.Path] {
+				return
+			}
 			labels := prometheus.Labels{
 				"method": methodLabel(r.Method),
 				"route":  routeLabel(r),
 				"code":   strconv.Itoa(status),
 			}
 			httpRequests.With(labels).Inc()
-			httpDuration.With(labels).Observe(time.Since(start).Seconds())
+			httpDuration.With(labels).Observe(duration.Seconds())
 		}()
 
 		next.ServeHTTP(ww, r)
@@ -91,4 +93,15 @@ func routeLabel(r *http.Request) string {
 		return pattern
 	}
 	return unmatchedRoute
+}
+
+func logRequest(r *http.Request, status, bytes int, elapsed time.Duration) {
+	level := slog.LevelDebug
+	if status >= http.StatusInternalServerError {
+		level = slog.LevelError
+	} else if status >= http.StatusBadRequest {
+		level = slog.LevelWarn
+	}
+	slog.Log(r.Context(), level, "http request", "method", r.Method, "path", r.URL.Path,
+		"status", status, "bytes", bytes, "duration", elapsed.String(), "request_id", chimw.GetReqID(r.Context()))
 }

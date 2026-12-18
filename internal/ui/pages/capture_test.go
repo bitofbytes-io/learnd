@@ -198,7 +198,7 @@ func TestCaptureEntriesSectionIsTheSwapTarget(t *testing.T) {
 	body := renderPage(t, CaptureEntriesSection(nil, ui.PaginationView{CurrentPage: 1, TotalPages: 1}, ui.DashboardFilter{}, 0))
 
 	assertRendered(t, body, []string{
-		`<div id="dashboard-entries-region">`,
+		`<div id="dashboard-entries-region"`, `hx-trigger="refreshEntries from:body"`,
 		`<div id="entry-list"`,
 		`<span class="text-xs opacity-50">Previous</span>`,
 		`<span class="text-xs opacity-50">Next</span>`,

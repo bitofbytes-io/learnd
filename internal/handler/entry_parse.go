@@ -2,7 +2,6 @@ package handler
 
 import (
 	"fmt"
-	"github.com/drywaters/learnd/internal/activitytime"
 	"math"
 	"net/url"
 	"regexp"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drywaters/learnd/internal/activitytime"
 	"github.com/drywaters/learnd/internal/model"
 )
 

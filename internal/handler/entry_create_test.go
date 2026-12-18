@@ -75,3 +75,16 @@ func TestCreateRerendersExistingDuplicates(t *testing.T) {
 		t.Fatalf("Create() rendered %d OOB rows, want 1 (the older duplicate)", got)
 	}
 }
+
+func TestCreateBoundsDuplicateRows(t *testing.T) {
+	entry := createTestEntry(uuid.New())
+	mock := &mockEntryRepo{entry: entry}
+	for range dashboardPageSize + 1 {
+		mock.duplicates = append(mock.duplicates, *createTestEntry(uuid.New()))
+	}
+	req := entryFormRequest(http.MethodPost, "/api/entries", url.Values{"url": {entry.SourceURL}, "allow_duplicate": {"1"}})
+	body := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK).Body.String()
+	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != dashboardPageSize || !strings.Contains(body, "Duplicate x21") {
+		t.Fatalf("rendered %d rows, want one page with the full count", got)
+	}
+}
