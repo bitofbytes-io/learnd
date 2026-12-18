@@ -72,7 +72,7 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	failed := totalEntries
-	if !opts.Failed || opts.Query != nil || opts.SourceType != nil || opts.Tag != nil {
+	if !h.summaryEnabled || !opts.Failed || opts.Query != nil || opts.SourceType != nil || opts.Tag != nil {
 		failed = h.failedEntryCount(ctx)
 	}
 
@@ -84,9 +84,9 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// The banner covers the whole journal, regardless of the current filters.
+// The banner counts failures that can be retried, across the whole journal.
 func (h *EntryHandler) failedEntryCount(ctx context.Context) int {
-	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{Failed: true})
+	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{Failed: h.summaryEnabled, FailedEnrichmentOnly: !h.summaryEnabled})
 	if err != nil {
 		slog.Warn("failed to count failed entries", "error", err)
 		return 0

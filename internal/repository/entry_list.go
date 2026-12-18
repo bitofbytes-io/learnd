@@ -39,6 +39,8 @@ type ListOptions struct {
 	SourceType *model.SourceType
 	// Failed keeps only entries whose enrichment or summary failed.
 	Failed bool
+	// Only count failures that bulk retry can process without a summarizer.
+	FailedEnrichmentOnly bool
 	// ID narrows the filters to one entry, to check whether it still matches.
 	ID            *uuid.UUID
 	NormalizedURL string
@@ -62,7 +64,9 @@ func (opts ListOptions) filter() (string, []any) {
 	if opts.SourceType != nil {
 		add(`source_type = $%d`, string(*opts.SourceType))
 	}
-	if opts.Failed {
+	if opts.FailedEnrichmentOnly {
+		conditions = append(conditions, `enrichment_status = 'failed'`)
+	} else if opts.Failed {
 		conditions = append(conditions, `(enrichment_status = 'failed' OR summary_status = 'failed')`)
 	}
 	if opts.NormalizedURL != "" {

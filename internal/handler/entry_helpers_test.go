@@ -87,7 +87,7 @@ func (m *mockEntryRepo) List(_ context.Context, opts repository.ListOptions) ([]
 }
 
 func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error) {
-	if opts == (repository.ListOptions{Failed: true}) {
+	if opts == (repository.ListOptions{Failed: true}) || opts.FailedEnrichmentOnly {
 		return m.failedCount, m.failedCountErr
 	}
 	m.countOpts = opts

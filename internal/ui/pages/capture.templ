@@ -255,7 +255,7 @@ templ dashboardFiltersHistoryScript() {
 }
 
 templ CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, totalEntries int) {
-	<div id="dashboard-entries-region" hx-get="" hx-trigger="refreshEntries from:body" hx-swap="outerHTML show:none" hx-sync="#dashboard-filters:drop">
+	<div id="dashboard-entries-region" hx-get="" hx-trigger="refreshEntries from:body" hx-swap="outerHTML show:none" hx-sync="#dashboard-filters:drop" hx-disinherit="hx-sync">
 		<div class="flex items-center justify-between mb-4 gap-4">
 			<h2 class="font-display text-lg font-medium" style="color: var(--color-ink);">
 				if filter.Active() {

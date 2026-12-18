@@ -140,10 +140,7 @@ func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 	if cache, err := repo.CachedSummary(ctx, old); err != nil || cache != nil {
 		t.Fatalf("cache survived refresh: %v %v", cache, err)
 	}
-	entry, err := repo.GetByID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryText == nil || *entry.SummaryText != "displayed summary" {
 		t.Fatal("refresh erased displayed summary")
 	}
@@ -165,7 +162,7 @@ func TestRefreshRevokesOldWorkerAndInvalidatesCache(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT summary_force_refresh FROM entries WHERE id=$1`, id).Scan(&force); err != nil || force {
 		t.Fatalf("force refresh not cleared: %v", err)
 	}
-	entry, _ = repo.GetByID(ctx, id)
+	entry = testdb.RequireEntry(t, repo, id)
 	if entry.SummaryText == nil || *entry.SummaryText != "new text" {
 		t.Fatal("fresh result not saved")
 	}
@@ -187,10 +184,7 @@ func TestSummaryCacheFailureRollsBackEntry(t *testing.T) {
 	if err := repo.CompleteSummary(ctx, claim, result, true); err == nil {
 		t.Fatal("expected rejected cache write")
 	}
-	entry, err := repo.GetByID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryStatus != model.StatusProcessing || entry.SummaryText != nil {
 		t.Fatal("failed cache transaction changed entry")
 	}
@@ -219,10 +213,7 @@ func TestRefreshCacheFailureDoesNotRevokeClaim(t *testing.T) {
 	if err := repo.ResetSummary(ctx, id); err == nil {
 		t.Fatal("expected failed invalidation")
 	}
-	entry, err := repo.GetByID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryStatus != model.StatusProcessing {
 		t.Fatal("failed reset changed status")
 	}
@@ -253,6 +244,9 @@ func TestRetryFailedJobsRequeuesOnlyFailedRows(t *testing.T) {
 	failedEnrichment := seedFailed(t, pool, "failed", "pending")
 	failedSummary := seedFailed(t, pool, "ok", "failed")
 	failedBoth := seedFailed(t, pool, "failed", "failed")
+	if count, err := repo.CountFiltered(ctx, ListOptions{FailedEnrichmentOnly: true}); err != nil || count != 2 {
+		t.Fatalf("retryable without summaries: %d %v", count, err)
+	}
 	healthy := seedFailed(t, pool, "ok", "ok")
 	pending := seedFailed(t, pool, "pending", "pending")
 	if _, err := pool.Exec(ctx, `UPDATE entries SET summary_text = 'kept text' WHERE id = $1`, failedSummary); err != nil {
@@ -298,19 +292,13 @@ func TestRetryFailedJobsRequeuesOnlyFailedRows(t *testing.T) {
 
 	var force bool
 	for _, id := range []uuid.UUID{failedEnrichment, failedBoth} {
-		entry, err := repo.GetByID(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.EnrichmentStatus != model.StatusPending || entry.EnrichmentError != nil {
 			t.Fatalf("enrichment of %s = %s %v, want pending without error", id, entry.EnrichmentStatus, entry.EnrichmentError)
 		}
 	}
 	for _, id := range []uuid.UUID{failedSummary, failedBoth} {
-		entry, err := repo.GetByID(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.SummaryStatus != model.StatusPending || entry.SummaryError != nil {
 			t.Fatalf("summary of %s = %s %v, want pending without error", id, entry.SummaryStatus, entry.SummaryError)
 		}
@@ -318,11 +306,11 @@ func TestRetryFailedJobsRequeuesOnlyFailedRows(t *testing.T) {
 			t.Fatalf("summary_force_refresh of %s = %t %v, want true", id, force, err)
 		}
 	}
-	if entry, _ := repo.GetByID(ctx, failedSummary); entry.SummaryText == nil || *entry.SummaryText != "kept text" {
+	if entry := testdb.RequireEntry(t, repo, failedSummary); entry.SummaryText == nil || *entry.SummaryText != "kept text" {
 		t.Fatal("requeue erased the displayed summary")
 	}
 	// Failed rows are claimable again; untouched rows keep their state.
-	if entry, _ := repo.GetByID(ctx, healthy); entry.EnrichmentStatus != model.StatusOK || entry.SummaryStatus != model.StatusOK {
+	if entry := testdb.RequireEntry(t, repo, healthy); entry.EnrichmentStatus != model.StatusOK || entry.SummaryStatus != model.StatusOK {
 		t.Fatalf("healthy entry changed: %s %s", entry.EnrichmentStatus, entry.SummaryStatus)
 	}
 	if err := pool.QueryRow(ctx, `SELECT summary_force_refresh FROM entries WHERE id = $1`, pending).Scan(&force); err != nil || force {
@@ -350,10 +338,7 @@ func TestRetryFailedJobsSkipsSummariesWhenDisabled(t *testing.T) {
 	if err != nil || got.Enrichment != 1 || got.Summary != 0 {
 		t.Fatalf("requeued %+v %v, want one enrichment and no summaries", got, err)
 	}
-	entry, err := repo.GetByID(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.EnrichmentStatus != model.StatusPending || entry.SummaryStatus != model.StatusFailed {
 		t.Fatalf("statuses = %s %s, want pending and failed", entry.EnrichmentStatus, entry.SummaryStatus)
 	}
@@ -401,7 +386,7 @@ func TestRetryFailedJobsLeavesLockedRowsAlone(t *testing.T) {
 	if err != nil || got.Enrichment != 1 {
 		t.Fatalf("requeued %+v %v, want only the unlocked row", got, err)
 	}
-	if entry, _ := repo.GetByID(ctx, free); entry.EnrichmentStatus != model.StatusPending {
+	if entry := testdb.RequireEntry(t, repo, free); entry.EnrichmentStatus != model.StatusPending {
 		t.Fatalf("unlocked entry status = %s, want pending", entry.EnrichmentStatus)
 	}
 }
@@ -461,10 +446,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 	}
 	edit := func(t *testing.T, repo *EntryRepository, id uuid.UUID, change func(*model.UpdateEntryInput)) {
 		t.Helper()
-		entry, err := repo.GetByID(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		entry := testdb.RequireEntry(t, repo, id)
 		input := updateInput(entry)
 		change(input)
 		if _, err := repo.Update(ctx, id, input); err != nil {
@@ -474,10 +456,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 	editTitleAndType := func(in *model.UpdateEntryInput) { in.Title = model.Some(&userText); in.SourceType = &userType }
 	assertEnriched := func(t *testing.T, repo *EntryRepository, id uuid.UUID) {
 		t.Helper()
-		entry, err := repo.GetByID(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.EnrichmentStatus != model.StatusOK || entry.Domain == nil || *entry.Domain != "example.test" {
 			t.Fatalf("status=%s domain=%v, want enrichment saved", entry.EnrichmentStatus, entry.Domain)
 		}
@@ -530,7 +509,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		if err := repo.CompleteEnrichment(ctx, claim, enrichment); err != nil {
 			t.Fatal(err)
 		}
-		entry, _ := repo.GetByID(ctx, id)
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.Title != nil || entry.SourceType != model.SourceTypeOther {
 			t.Fatalf("title=%v type=%s, want cleared title and explicit other kept", entry.Title, entry.SourceType)
 		}
@@ -560,7 +539,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		if err := repo.CompleteSummary(ctx, claim, summary, false); !errors.Is(err, ErrClaimLost) {
 			t.Fatalf("completion after edit: %v", err)
 		}
-		entry, _ := repo.GetByID(ctx, id)
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.SummaryText == nil || *entry.SummaryText != userText || entry.SummaryStatus != model.StatusOK {
 			t.Fatalf("summary=%v status=%s, want user summary and ok", entry.SummaryText, entry.SummaryStatus)
 		}
@@ -623,7 +602,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		if err := repo.CompleteSummary(ctx, claim, summary, false); err != nil {
 			t.Fatalf("notes-only edit revoked claim: %v", err)
 		}
-		entry, _ := repo.GetByID(ctx, id)
+		entry := testdb.RequireEntry(t, repo, id)
 		if entry.SummaryText == nil || *entry.SummaryText != summary.Text || entry.Notes == nil || *entry.Notes != notes {
 			t.Fatalf("summary=%v notes=%v, want worker summary and user notes", entry.SummaryText, entry.Notes)
 		}

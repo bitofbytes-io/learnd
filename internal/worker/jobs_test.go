@@ -93,10 +93,7 @@ func TestSummaryCacheHitSkipsProvider(t *testing.T) {
 		return nil, nil
 	}}
 	New(repo, nil, provider, Config{}).process(t.Context(), repository.SummaryJob)
-	entry, err := repo.GetByID(t.Context(), id)
-	if err != nil || entry == nil {
-		t.Fatalf("load entry: %v", err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryStatus != model.StatusOK || entry.SummaryText == nil || *entry.SummaryText != "from cache" ||
 		entry.SummaryModel == nil || *entry.SummaryModel != "cached-model" {
 		t.Fatalf("cached summary was not saved: %+v", entry)
@@ -127,10 +124,7 @@ func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 	}
 	close(release)
 	<-done
-	entry, err := repo.GetByID(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryText != nil || entry.SummaryStatus != model.StatusPending {
 		t.Fatal("stale worker overwrote refresh")
 	}
@@ -142,7 +136,7 @@ func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 		return &model.Summary{Text: "fresh", Provider: "fake", Model: "fake", Version: "2", GeneratedAt: time.Now()}, nil
 	}}
 	New(repo, nil, fresh, Config{BatchSize: 1}).process(context.Background(), repository.SummaryJob)
-	entry, _ = repo.GetByID(context.Background(), id)
+	entry = testdb.RequireEntry(t, repo, id)
 	if calls != 1 || entry.SummaryText == nil || *entry.SummaryText != "fresh" {
 		t.Fatal("refresh did not bypass cache")
 	}
@@ -177,10 +171,7 @@ func TestStopCancelsAndReleasesEnrichment(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Stop did not cancel external work")
 	}
-	entry, err := repo.GetByID(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.EnrichmentStatus != model.StatusPending {
 		t.Fatalf("status after stop: %s", entry.EnrichmentStatus)
 	}
@@ -194,7 +185,7 @@ func TestProviderFailureRequiresRetryAndOptionalSummaryStaysPending(t *testing.T
 	repo := repository.NewEntryRepository(pool)
 	id := createWorkerEntry(t, pool, true)
 	New(repo, nil, nil, Config{}).process(context.Background(), repository.SummaryJob)
-	entry, _ := repo.GetByID(context.Background(), id)
+	entry := testdb.RequireEntry(t, repo, id)
 	if entry.SummaryStatus != model.StatusPending {
 		t.Fatal("missing optional provider changed job")
 	}
@@ -206,7 +197,7 @@ func TestProviderFailureRequiresRetryAndOptionalSummaryStaysPending(t *testing.T
 	worker := New(repo, nil, fake, Config{})
 	worker.process(context.Background(), repository.SummaryJob)
 	worker.process(context.Background(), repository.SummaryJob)
-	entry, _ = repo.GetByID(context.Background(), id)
+	entry = testdb.RequireEntry(t, repo, id)
 	if calls != 1 || entry.SummaryStatus != model.StatusFailed {
 		t.Fatalf("calls %d status %s", calls, entry.SummaryStatus)
 	}
@@ -390,10 +381,7 @@ func TestSuccessfulProviderResultHasSeparateSaveDeadline(t *testing.T) {
 			if !time.Now().After(providerDeadline) {
 				t.Fatal("save did not extend beyond provider deadline")
 			}
-			entry, err := repo.GetByID(context.Background(), id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			entry := testdb.RequireEntry(t, repo, id)
 			status, result := entry.EnrichmentStatus, entry.Domain
 			expected := "example.test"
 			if kind == repository.SummaryJob {

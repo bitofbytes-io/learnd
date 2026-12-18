@@ -400,7 +400,7 @@ func CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView,
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<div id=\"dashboard-entries-region\" hx-get=\"\" hx-trigger=\"refreshEntries from:body\" hx-swap=\"outerHTML show:none\" hx-sync=\"#dashboard-filters:drop\"><div class=\"flex items-center justify-between mb-4 gap-4\"><h2 class=\"font-display text-lg font-medium\" style=\"color: var(--color-ink);\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<div id=\"dashboard-entries-region\" hx-get=\"\" hx-trigger=\"refreshEntries from:body\" hx-swap=\"outerHTML show:none\" hx-sync=\"#dashboard-filters:drop\" hx-disinherit=\"hx-sync\"><div class=\"flex items-center justify-between mb-4 gap-4\"><h2 class=\"font-display text-lg font-medium\" style=\"color: var(--color-ink);\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
