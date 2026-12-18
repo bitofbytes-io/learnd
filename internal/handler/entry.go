@@ -110,8 +110,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// Trigger toast and return the new entry row
 	h.htmxToast(w, "Entry saved", &entry.ID)
 
-	h.renderRow(w, r, entry, "")
-	h.renderDuplicateRows(w, r, entry.NormalizedURL, entry.ID)
+	h.renderDuplicateRows(w, r, entry.NormalizedURL, entry)
 
 	// Render OOB swap to remove empty state
 	if err := partials.EmptyState(false, true).Render(ctx, w); err != nil {
@@ -225,7 +224,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderDuplicateRows(w, r, normalizedURL, id)
+	h.renderDuplicateRows(w, r, normalizedURL, nil)
 }
 
 // RefreshEnrichment resets enrichment status to pending
@@ -243,6 +242,10 @@ func (h *EntryHandler) RefreshEnrichment(w http.ResponseWriter, r *http.Request)
 	}
 	slog.Info("entry enrichment queued", "entry_id", id)
 	h.htmxToast(w, "Enrichment queued", &id)
+	// The editor only needs the toast. A retry from the list also swaps the row.
+	if r.Header.Get("HX-Trigger") == "refetch-metadata" {
+		return
+	}
 	h.renderRowUpdate(w, r, entry)
 }
 
@@ -262,7 +265,7 @@ func (h *EntryHandler) RefreshSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.entryRepo.ResetSummary(ctx, id)
-	if errors.Is(err, repository.ErrEnrichmentRequired) {
+	if errors.Is(err, repository.ErrEnrichmentRequired) || errors.Is(err, repository.ErrSummaryContentRequired) {
 		h.htmxError(w, err.Error())
 		return
 	}

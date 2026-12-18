@@ -631,6 +631,12 @@ func TestRefreshEligibilityAndDelete(t *testing.T) {
 	if stored, err := repo.GetByID(ctx, id); err != nil || stored == nil || stored.SummaryStatus != model.StatusSkipped {
 		t.Fatalf("unexpected change: %v %v", stored, err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE entries SET enrichment_status='ok',title='  ',description='' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ResetSummary(ctx, id); !errors.Is(err, ErrSummaryContentRequired) {
+		t.Fatalf("blank enrichment: %v", err)
+	}
 	if key, err := repo.Delete(ctx, id); err != nil || key != entry.NormalizedURL {
 		t.Fatalf("delete: %q %v", key, err)
 	}

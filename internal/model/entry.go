@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,6 +115,12 @@ type UpdateEntryInput struct {
 	SummaryText Optional[*string]
 	// SourceType cannot be cleared; nil leaves it unchanged.
 	SourceType *SourceType
+}
+
+// HasSummaryContent checks the fields sent to the summary provider.
+func (e *Entry) HasSummaryContent() bool {
+	return (e.Title != nil && strings.TrimSpace(*e.Title) != "") ||
+		(e.Description != nil && strings.TrimSpace(*e.Description) != "")
 }
 
 // Summary holds generated text and its provider metadata.

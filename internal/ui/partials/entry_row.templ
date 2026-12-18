@@ -2,9 +2,9 @@ package partials
 
 import (
 	"cmp"
-	"time"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/ui"
@@ -129,9 +129,7 @@ templ EntryRow(entry ui.EntryView) {
 						{ fmt.Sprintf("Duplicate x%d", entry.DuplicateCount) }
 					</span>
 				}
-
 			</div>
-
 
 			if entry.Notes != nil && *entry.Notes != "" {
 				<p class="mt-2 text-xs leading-relaxed" style="color: var(--color-ink-light);">

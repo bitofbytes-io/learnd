@@ -68,7 +68,7 @@ func checkEditToast(t *testing.T, mock *mockEntryRepo, rec *httptest.ResponseRec
 	}
 }
 
-func TestRefreshSummaryReturnsOnlyToast(t *testing.T) {
+func TestRefreshFromEditor(t *testing.T) {
 	id := uuid.New()
 	mock := &mockEntryRepo{entry: createTestEntry(id)}
 	req := httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-summary", nil)
@@ -78,11 +78,25 @@ func TestRefreshSummaryReturnsOnlyToast(t *testing.T) {
 	}
 	checkEditToast(t, mock, rec, "Summary queued")
 
-	mock.resetSummaryID = uuid.Nil
+	req = httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-enrichment", nil)
+	req.Header.Set("HX-Trigger", "refetch-metadata")
+	rec = serveEntry(t, setupTestHandler(mock, true), req, http.StatusOK)
+	checkEditToast(t, mock, rec, "Enrichment queued")
+}
+
+func TestRejectUnavailableSummaries(t *testing.T) {
+	id := uuid.New()
+	mock := &mockEntryRepo{entry: createTestEntry(id)}
+	req := httptest.NewRequest(http.MethodPost, "/api/entries/"+id.String()+"/refresh-summary", nil)
 	serveEntry(t, setupTestHandler(mock, false), req, http.StatusUnprocessableEntity)
 	if mock.resetSummaryID != uuid.Nil {
 		t.Fatal("queued a summary without a provider")
 	}
-	mock.getErr = repository.ErrEnrichmentRequired
-	serveEntry(t, setupTestHandler(mock, true), req, http.StatusUnprocessableEntity)
+	for _, err := range []error{repository.ErrEnrichmentRequired, repository.ErrSummaryContentRequired} {
+		mock.getErr = err
+		rec := serveEntry(t, setupTestHandler(mock, true), req, http.StatusUnprocessableEntity)
+		if !strings.Contains(rec.Body.String(), err.Error()) {
+			t.Errorf("missing %q", err)
+		}
+	}
 }

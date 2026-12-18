@@ -63,6 +63,9 @@ func TestCreateRerendersExistingDuplicates(t *testing.T) {
 	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
 	body := rec.Body.String()
+	if mock.duplicateCountCalls != 1 {
+		t.Errorf("duplicate count calls = %d, want one for the whole response", mock.duplicateCountCalls)
+	}
 	newRow := strings.Index(body, `id="entry-`+created.ID.String()+`"`)
 	oldRow := strings.Index(body, `id="entry-`+older.ID.String()+`"`)
 	if newRow < 0 || oldRow < newRow {

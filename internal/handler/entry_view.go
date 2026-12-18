@@ -12,7 +12,6 @@ import (
 	"github.com/drywaters/learnd/internal/ui/pages"
 	"github.com/drywaters/learnd/internal/ui/partials"
 	"github.com/drywaters/learnd/internal/urlutil"
-	"github.com/google/uuid"
 )
 
 func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
@@ -86,22 +85,28 @@ func (h *EntryHandler) renderRowUpdate(w http.ResponseWriter, r *http.Request, e
 	}
 }
 
-// Bound the non-redirect response to one dashboard page. Badges still
-// include matches outside this page.
-func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Request, normalizedURL string, skipID uuid.UUID) {
-	if normalizedURL == "" {
-		return
+// The non-redirect response starts with the new entry (for a create), then
+// swaps matching rows out of band. Load at most one page and count once,
+// including matches outside that page.
+func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Request, normalizedURL string, created *model.Entry) {
+	var entries []model.Entry
+	if created != nil {
+		entries = append(entries, *created)
 	}
-	duplicates, err := h.entryRepo.List(r.Context(), repository.ListOptions{NormalizedURL: normalizedURL, Limit: dashboardPageSize})
-	if err != nil {
-		return
-	}
-	for _, duplicateView := range h.buildEntryViews(r.Context(), duplicates, "") {
-		if duplicateView.ID == skipID {
-			continue
+	if normalizedURL != "" {
+		duplicates, err := h.entryRepo.List(r.Context(), repository.ListOptions{NormalizedURL: normalizedURL, Limit: dashboardPageSize})
+		if err != nil {
+			slog.Warn("failed to list duplicates", "error", err)
 		}
-		duplicateView.SwapOOB = true
-		if err := partials.EntryRow(duplicateView).Render(r.Context(), w); err != nil {
+		for _, entry := range duplicates {
+			if created == nil || entry.ID != created.ID {
+				entries = append(entries, entry)
+			}
+		}
+	}
+	for i, view := range h.buildEntryViews(r.Context(), entries, "") {
+		view.SwapOOB = created == nil || i > 0
+		if err := partials.EntryRow(view).Render(r.Context(), w); err != nil {
 			slog.Warn("response render stopped", "error", err)
 			return
 		}

@@ -256,14 +256,14 @@ func EditPage(entry ui.EntryView, returnTo string, tags []string) templ.Componen
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</select></div></div><!-- Actions --><div class=\"flex flex-col sm:flex-row sm:items-center gap-3 pt-6 border-t\" style=\"border-color: var(--color-warm-gray);\"><!-- Re-sync actions (left side) --><div class=\"flex items-center gap-2 w-full sm:w-auto\"><button type=\"button\" hx-post=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</select></div></div><!-- Actions --><div class=\"flex flex-col sm:flex-row sm:items-center gap-3 pt-6 border-t\" style=\"border-color: var(--color-warm-gray);\"><!-- Re-sync actions (left side) --><div class=\"flex items-center gap-2 w-full sm:w-auto\"><button type=\"button\" id=\"refetch-metadata\" hx-post=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("/api/entries/%s/refresh-enrichment", entry.ID)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 178, Col: 78}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 179, Col: 78}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 			if templ_7745c5c3_Err != nil {
@@ -281,7 +281,7 @@ func EditPage(entry ui.EntryView, returnTo string, tags []string) templ.Componen
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+			if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK && entry.HasSummaryContent() {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<button type=\"button\" hx-post=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -289,7 +289,7 @@ func EditPage(entry ui.EntryView, returnTo string, tags []string) templ.Componen
 				var templ_7745c5c3_Var15 string
 				templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 190, Col: 76}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 191, Col: 76}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 				if templ_7745c5c3_Err != nil {
@@ -307,26 +307,31 @@ func EditPage(entry ui.EntryView, returnTo string, tags []string) templ.Componen
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
+			} else if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<span class=\"text-xs\">Save a title or description before requesting a summary.</span>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
 			} else if entry.SummaryEnabled {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<span class=\"text-xs\">Re-summarize is available after a successful metadata fetch. Reload this page after fetching.</span>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<span class=\"text-xs\">Re-summarize is available after a successful metadata fetch. Reload this page after fetching.</span>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</div><!-- Main actions (right side) --><div class=\"flex items-center gap-3 w-full sm:w-auto sm:ml-auto\"><!-- Not boosted: it would inherit the form's hx-swap=\"none\" and never leave the page. --><a href=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</div><!-- Main actions (right side) --><div class=\"flex items-center gap-3 w-full sm:w-auto sm:ml-auto\"><!-- Not boosted: it would inherit the form's hx-swap=\"none\" and never leave the page. --><a href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var16 string
 			templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(returnTo)).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 208, Col: 39}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/edit.templ`, Line: 211, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" hx-boost=\"false\" class=\"btn-secondary flex-1 sm:flex-initial flex items-center justify-center\">Cancel</a> <button type=\"submit\" class=\"btn-primary flex-1 sm:flex-initial relative flex items-center justify-center pl-6\"><span class=\"htmx-indicator\"><span class=\"animate-spin inline-block\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "\" hx-boost=\"false\" class=\"btn-secondary flex-1 sm:flex-initial flex items-center justify-center\">Cancel</a> <button type=\"submit\" class=\"btn-primary flex-1 sm:flex-initial relative flex items-center justify-center pl-6\"><span class=\"htmx-indicator\"><span class=\"animate-spin inline-block\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -334,7 +339,7 @@ func EditPage(entry ui.EntryView, returnTo string, tags []string) templ.Componen
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</span></span> <span>Save Changes</span></button></div></div></form></div></main></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</span></span> <span>Save Changes</span></button></div></div></form></div></main></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -369,7 +374,7 @@ func editScript() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<script>\n\t\t// Scoped so hx-boost can re-run this script on each visit without\n\t\t// redeclaring editForm; each visit binds to that page's new form.\n\t\t(function () {\n\t\t\tconst editForm = document.querySelector('form[hx-put]');\n\t\t\tif (editForm) {\n\t\t\t\t// Background jobs and other editors can change any untouched field.\n\t\t\t\tconst initial = new FormData(editForm);\n\t\t\t\tconst activity = editForm.elements.occurred_at;\n\t\t\t\tconst offset = editForm.elements.occurred_at_offset;\n\t\t\t\tactivity.addEventListener('input', function() {\n\t\t\t\t\t// A changed wall time needs its own offset only if ambiguous.\n\t\t\t\t\toffset.value = activity.value === initial.get(activity.name) ? initial.get(offset.name) : '';\n\t\t\t\t});\n\t\t\t\teditForm.addEventListener('htmx:configRequest', function(evt) {\n\t\t\t\t\tif (evt.detail.elt !== editForm) {\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n\t\t\t\t\tconst data = evt.detail.formData;\n\t\t\t\t\t// Keep the wall time and its offset together. Resubmitting an\n\t\t\t\t\t// unchanged picker would also drop fractional seconds.\n\t\t\t\t\tconst timeChanged = activity.value !== initial.get(activity.name) ||\n\t\t\t\t\t\toffset.value !== initial.get(offset.name);\n\t\t\t\t\tfor (const [name, value] of initial) {\n\t\t\t\t\t\tif (name === activity.name || name === offset.name) {\n\t\t\t\t\t\t\tif (!timeChanged) data.delete(name);\n\t\t\t\t\t\t} else if (data.get(name) === value) {\n\t\t\t\t\t\t\tdata.delete(name);\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t\teditForm.addEventListener('htmx:afterRequest', function(evt) {\n\t\t\t\t\tif (evt.detail.elt === editForm && evt.detail.successful) {\n\t\t\t\t\t\twindow.location.href = editForm.dataset.returnTo || '/';\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t}\n\t\t})();\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<script>\n\t\t// Scoped so hx-boost can re-run this script on each visit without\n\t\t// redeclaring editForm; each visit binds to that page's new form.\n\t\t(function () {\n\t\t\tconst editForm = document.querySelector('form[hx-put]');\n\t\t\tif (editForm) {\n\t\t\t\t// Background jobs and other editors can change any untouched field.\n\t\t\t\tconst initial = new FormData(editForm);\n\t\t\t\tconst activity = editForm.elements.occurred_at;\n\t\t\t\tconst offset = editForm.elements.occurred_at_offset;\n\t\t\t\tactivity.addEventListener('input', function() {\n\t\t\t\t\t// A changed wall time needs its own offset only if ambiguous.\n\t\t\t\t\toffset.value = activity.value === initial.get(activity.name) ? initial.get(offset.name) : '';\n\t\t\t\t});\n\t\t\t\teditForm.addEventListener('htmx:configRequest', function(evt) {\n\t\t\t\t\tif (evt.detail.elt !== editForm) {\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n\t\t\t\t\tconst data = evt.detail.formData;\n\t\t\t\t\t// Keep the wall time and its offset together. Resubmitting an\n\t\t\t\t\t// unchanged picker would also drop fractional seconds.\n\t\t\t\t\tconst timeChanged = activity.value !== initial.get(activity.name) ||\n\t\t\t\t\t\toffset.value !== initial.get(offset.name);\n\t\t\t\t\tfor (const [name, value] of initial) {\n\t\t\t\t\t\tif (name === activity.name || name === offset.name) {\n\t\t\t\t\t\t\tif (!timeChanged) data.delete(name);\n\t\t\t\t\t\t} else if (data.get(name) === value) {\n\t\t\t\t\t\t\tdata.delete(name);\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t\teditForm.addEventListener('htmx:afterRequest', function(evt) {\n\t\t\t\t\tif (evt.detail.elt === editForm && evt.detail.successful) {\n\t\t\t\t\t\twindow.location.href = editForm.dataset.returnTo || '/';\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t}\n\t\t})();\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

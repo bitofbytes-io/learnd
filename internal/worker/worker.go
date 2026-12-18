@@ -20,8 +20,7 @@ import (
 
 // Worker processes entries in the background
 type Worker struct {
-	entryRepo *repository.EntryRepository
-
+	entryRepo      *repository.EntryRepository
 	enrichRegistry *enricher.Registry
 	summarizer     summarizer.Summarizer
 
@@ -42,7 +41,6 @@ type Config struct {
 // New creates a new background worker
 func New(
 	entryRepo *repository.EntryRepository,
-
 	enrichRegistry *enricher.Registry,
 	sum summarizer.Summarizer,
 	cfg Config,
@@ -156,17 +154,7 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 	ctx, cancel := context.WithTimeout(parent, w.processingTimeout)
 	defer cancel()
 	entry := claim.Entry
-	input := summarizer.Input{SourceType: entry.SourceType}
-	if entry.Title != nil {
-		input.Title = *entry.Title
-	}
-	if entry.Description != nil {
-		input.Description = *entry.Description
-	}
-	if entry.Tag != nil {
-		input.Tag = *entry.Tag
-	}
-	if strings.TrimSpace(input.Title) == "" && strings.TrimSpace(input.Description) == "" {
+	if !entry.HasSummaryContent() {
 		err := w.entryRepo.FinishJob(ctx, repository.SummaryJob, claim, model.StatusSkipped, nil)
 		w.saved(parent, repository.SummaryJob, claim, metrics.ResultSkipped, err)
 		return
@@ -182,6 +170,16 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 	}
 	generate := result == nil
 	if generate {
+		input := summarizer.Input{SourceType: entry.SourceType}
+		if entry.Title != nil {
+			input.Title = *entry.Title
+		}
+		if entry.Description != nil {
+			input.Description = *entry.Description
+		}
+		if entry.Tag != nil {
+			input.Tag = *entry.Tag
+		}
 		result, err = w.summarizer.Summarize(ctx, input)
 		if err != nil {
 			w.finishError(parent, repository.SummaryJob, claim, err)

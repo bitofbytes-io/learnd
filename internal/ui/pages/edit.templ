@@ -175,6 +175,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							<div class="flex items-center gap-2 w-full sm:w-auto">
 								<button
 									type="button"
+									id="refetch-metadata"
 									hx-post={ fmt.Sprintf("/api/entries/%s/refresh-enrichment", entry.ID) }
 									hx-params="none"
 									hx-swap="none"
@@ -184,7 +185,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 									@components.RefreshIcon()
 									<span>Re-fetch</span>
 								</button>
-								if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+								if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK && entry.HasSummaryContent() {
 									<button
 										type="button"
 										hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
@@ -196,6 +197,8 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										@components.RefreshIcon()
 										<span>Re-summarize</span>
 									</button>
+								} else if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+									<span class="text-xs">Save a title or description before requesting a summary.</span>
 								} else if entry.SummaryEnabled {
 									<span class="text-xs">Re-summarize is available after a successful metadata fetch. Reload this page after fetching.</span>
 								}

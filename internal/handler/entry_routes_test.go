@@ -103,7 +103,7 @@ func TestDeleteRerendersRemainingDuplicates(t *testing.T) {
 		t.Errorf("Delete(%s), want %s", mock.deletedID, deleted.ID)
 	}
 	if mock.listedURL != deleted.NormalizedURL {
-		t.Errorf("ListByNormalizedURL(%q), want %q", mock.listedURL, deleted.NormalizedURL)
+		t.Errorf("List normalized URL = %q, want %q", mock.listedURL, deleted.NormalizedURL)
 	}
 	body := rec.Body.String()
 	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != len(remaining) {

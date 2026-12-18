@@ -215,8 +215,9 @@ func SummaryURLHash(canonicalURL string) string {
 }
 
 var (
-	ErrEntryNotFound      = errors.New("entry not found")
-	ErrEnrichmentRequired = errors.New("fetch metadata before requesting a summary")
+	ErrEntryNotFound          = errors.New("entry not found")
+	ErrSummaryContentRequired = errors.New("save a title or description before requesting a summary")
+	ErrEnrichmentRequired     = errors.New("fetch metadata before requesting a summary")
 )
 
 // ResetSummary preserves the displayed summary while revoking current work and
@@ -229,10 +230,11 @@ func (r *EntryRepository) ResetSummary(ctx context.Context, id uuid.UUID) error 
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var canonicalURL string
 	var ready bool
+	var content model.Entry
 	// Lock first so a concurrent re-fetch cannot change eligibility between
 	// the check and the reset. Never invalidate a cache for an ineligible row.
-	err = tx.QueryRow(ctx, `SELECT COALESCE(NULLIF(canonical_url, ''), source_url), enrichment_status = 'ok'
- FROM entries WHERE id = $1 FOR UPDATE`, id).Scan(&canonicalURL, &ready)
+	err = tx.QueryRow(ctx, `SELECT COALESCE(NULLIF(canonical_url, ''), source_url), enrichment_status = 'ok', title, description
+ FROM entries WHERE id = $1 FOR UPDATE`, id).Scan(&canonicalURL, &ready, &content.Title, &content.Description)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrEntryNotFound
 	}
@@ -241,6 +243,9 @@ func (r *EntryRepository) ResetSummary(ctx context.Context, id uuid.UUID) error 
 	}
 	if !ready {
 		return ErrEnrichmentRequired
+	}
+	if !content.HasSummaryContent() {
+		return ErrSummaryContentRequired
 	}
 	if _, err = tx.Exec(ctx, `UPDATE entries SET summary_status = 'pending', summary_error = NULL,
  summary_force_refresh = TRUE, summary_claim_token = NULL, summary_lease_expires_at = NULL
