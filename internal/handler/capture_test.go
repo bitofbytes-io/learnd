@@ -40,16 +40,22 @@ func serveDashboard(t *testing.T, mock *mockEntryRepo, path string, headers map[
 
 func TestCapturePageNavigation(t *testing.T) {
 	for _, tt := range []struct {
-		name     string
-		headers  map[string]string
-		fullPage bool
-		pushURL  string
+		name       string
+		headers    map[string]string
+		fullPage   bool
+		pushURL    string
+		replaceURL string
 	}{
 		{name: "full page", fullPage: true},
 		{
 			name:    "entries region",
 			headers: map[string]string{"HX-Request": "true", "HX-Target": "dashboard-entries-region"},
 			pushURL: "/?page=2&q=go",
+		},
+		{
+			name:       "automatic refresh",
+			headers:    map[string]string{"HX-Request": "true", "HX-Target": "dashboard-entries-region", "HX-Trigger": "dashboard-entries-region"},
+			replaceURL: "/?page=2&q=go",
 		},
 		{
 			name:     "boosted navigation",
@@ -65,6 +71,9 @@ func TestCapturePageNavigation(t *testing.T) {
 			rec := serveDashboard(t, mock, "/?page=2&q=go&tag=&type=", tt.headers)
 			if got := rec.Header().Get("HX-Push-Url"); got != tt.pushURL {
 				t.Errorf("HX-Push-Url = %q, want %q", got, tt.pushURL)
+			}
+			if got := rec.Header().Get("HX-Replace-Url"); got != tt.replaceURL {
+				t.Errorf("HX-Replace-Url = %q, want %q", got, tt.replaceURL)
 			}
 			if mock.listTagsCalled != tt.fullPage {
 				t.Errorf("ListTags() called = %t, want %t", mock.listTagsCalled, tt.fullPage)
