@@ -92,12 +92,6 @@ jobs:
           go-version-file: 'go.mod'
           cache-dependency-path: 'go.sum'
 
-      - name: Generate templ
-        run: make templ
-
-      - name: Build Tailwind CSS
-        run: make tail-prod
-
       - name: Connect to Tailscale
         uses: tailscale/github-action@306e68a486fd2350f2bfc3b19fcd143891a4a2d8
         with:

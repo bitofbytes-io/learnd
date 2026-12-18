@@ -60,6 +60,8 @@ Secrets support corresponding `*_FILE` variables. The application also checks de
 
 Use **Watched/listened at** on Capture or Edit to log when you actually consumed something. The timestamp is optional and separate from when Learnd saved the entry. The dashboard, reports and CSV date filters use the activity time when present and otherwise fall back to the saved date. CSV exports include the explicit activity timestamp (when provided) and the creation timestamp.
 
+With YouTube enrichment enabled, direct YouTube video links use the Data API. A link to another website that contains a YouTube URL in its query is still a link to that website. The web enricher fetches the submitted public page, including its query string, without the YouTube API key.
+
 To bring in YouTube history, select **Import YouTube watch history** on Capture:
 
 1. Unzip your Google Takeout export and select its English-language `watch-history.html` (up to 32 MiB and 50,000 rows).
@@ -70,7 +72,9 @@ Learnd treats zone labels in the archive as written (for example, EST is UTC−0
 
 ## Retrying failed jobs
 
-When a provider call fails, the entry shows a failed icon. The dashboard then shows a banner with the number of failed entries, a **Show failed** link (`/?status=failed`), and a **Retry all failed** button. The button requeues failed enrichments and, when `GEMINI_API_KEY` is set, failed summaries by setting them back to `pending`; the workers pick them up as usual. A requeued summary sets `summary_force_refresh`, like Refresh Summary, and keeps its displayed text until a new one replaces it.
+When a provider call fails, the entry shows a failed icon. The dashboard banner counts entries with retryable failures. **Show failed** (`/?status=failed`) lists all failures, including summary failures while Gemini is disabled. **Retry all failed** requeues failed enrichments and, when Gemini is enabled, failed summaries. A requeued summary keeps its displayed text and bypasses the cache.
+
+To generate a summary for an imported entry, use **Re-fetch** first. Once enrichment succeeds, reload the editor. **Re-summarize** requires Gemini and a saved title or description. You can always write a summary by hand.
 
 The requeue touches only entries whose status is `failed`, so in-flight jobs and their leases are left alone, and running it again finds nothing new. Each click requeues at most 50 failed enrichments and 50 failed summaries, oldest first; click again for the rest. It needs no extra configuration.
 

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/genai"
 
@@ -321,6 +322,9 @@ func TestBuildPrompt(t *testing.T) {
 	}
 
 	long := strings.Repeat("x", 1001)
+	if got := buildPrompt(Input{Description: strings.Repeat("x", 999) + "🌐"}); !utf8.ValidString(got) {
+		t.Error("prompt split a UTF-8 rune")
+	}
 	if !strings.Contains(buildPrompt(Input{Description: long}), "Description: "+long[:1000]+"...") {
 		t.Error("expected description truncated to 1000 bytes with an ellipsis")
 	}

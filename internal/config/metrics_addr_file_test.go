@@ -10,7 +10,6 @@ import (
 func TestMetricsAddrFileValidation(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://example.invalid/learnd")
 	t.Setenv("API_TOKEN", "test-token")
-	t.Setenv("METRICS_ADDR_FILE", "")
 	path := filepath.Join(t.TempDir(), "metrics-addr")
 	t.Setenv("METRICS_ADDR", "127.0.0.1:9500")
 	t.Setenv("METRICS_ADDR_FILE", path)

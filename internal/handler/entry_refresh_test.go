@@ -51,6 +51,9 @@ func TestStatusRemovesRowsThatLeaveTheDashboardFilter(t *testing.T) {
 		if gotRow := strings.Contains(body, `id="entry-`+id.String()+`"`); gotRow != wantRow {
 			t.Errorf("Status(%s) rendered row = %v, want %v", currentURL, gotRow, wantRow)
 		}
+		if refresh := rec.Header().Get("HX-Trigger-After-Swap") == "refreshEntries"; refresh == wantRow {
+			t.Errorf("unexpected list refresh for %q", currentURL)
+		}
 		// The failed count still updates when the row leaves the filter.
 		if !strings.Contains(body, `hx-swap-oob="outerHTML"`) || !strings.Contains(body, "1 entry failed to process") {
 			t.Errorf("Status(%s) missing out-of-band banner: %s", currentURL, body)
@@ -115,7 +118,7 @@ func TestRowResponsesRefreshFailedBanner(t *testing.T) {
 			req.Header.Set("HX-Current-URL", tt.currentURL)
 			rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
-			if mock.getID != id {
+			if tt.method == http.MethodGet && mock.getID != id {
 				t.Errorf("GetByID(%s), want %s", mock.getID, id)
 			}
 			if tt.method == http.MethodPost && mock.resetEnrichmentID != id {

@@ -153,7 +153,7 @@ func TestCapturePage(t *testing.T) {
 			totalEntries: 25,
 			want: []string{
 				`href="/?page=1" hx-get="/?page=1"`,
-				`href="/?page=3" hx-get="/?page=3"`,
+				`href="/?page=3" hx-get="/?page=3" hx-sync="#dashboard-filters:replace"`,
 				`hx-target="#dashboard-entries-region"`,
 				"Page 2 of 3",
 			},
@@ -198,7 +198,7 @@ func TestCaptureEntriesSectionIsTheSwapTarget(t *testing.T) {
 	body := renderPage(t, CaptureEntriesSection(nil, ui.PaginationView{CurrentPage: 1, TotalPages: 1}, ui.DashboardFilter{}, 0))
 
 	assertRendered(t, body, []string{
-		`<div id="dashboard-entries-region">`,
+		`<div id="dashboard-entries-region"`, `hx-trigger="refreshEntries from:body"`, `hx-disinherit="hx-sync"`,
 		`<div id="entry-list"`,
 		`<span class="text-xs opacity-50">Previous</span>`,
 		`<span class="text-xs opacity-50">Next</span>`,

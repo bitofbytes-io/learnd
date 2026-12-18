@@ -51,8 +51,13 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	pagination := buildDashboardPagination(page, totalPages, filter)
 
 	if isDashboardEntriesRequest(r) {
-		// The filter form sends empty fields too; push the canonical URL instead.
-		w.Header().Set("HX-Push-Url", returnTo)
+		// User navigation gets a history entry. A polling refresh may clamp
+		// the page number but should never add a Back-button stop.
+		if r.Header.Get("HX-Trigger") == "dashboard-entries-region" {
+			w.Header().Set("HX-Replace-Url", returnTo)
+		} else {
+			w.Header().Set("HX-Push-Url", returnTo)
+		}
 		if err := pages.CaptureEntriesSection(entryViews, pagination, filter, totalEntries).Render(ctx, w); err != nil {
 			slog.Error("failed to render dashboard entries section", "handler", "CapturePage", "error", err)
 		}
@@ -71,7 +76,10 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 		filter.Tags = append(slices.Clip(tags), filter.Tag)
 	}
 
-	failed := h.failedEntryCount(ctx)
+	failed := totalEntries
+	if !h.summaryEnabled || !opts.Failed || opts.Query != nil || opts.SourceType != nil || opts.Tag != nil {
+		failed = h.failedEntryCount(ctx)
+	}
 
 	prefillURL := sharedPrefillURL(r.URL.Query())
 
@@ -81,9 +89,9 @@ func (h *EntryHandler) CapturePage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// The banner covers the whole journal, regardless of the current filters.
+// The banner counts failures that can be retried, across the whole journal.
 func (h *EntryHandler) failedEntryCount(ctx context.Context) int {
-	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{Failed: true})
+	count, err := h.entryRepo.CountFiltered(ctx, repository.ListOptions{Failed: h.summaryEnabled, FailedEnrichmentOnly: !h.summaryEnabled})
 	if err != nil {
 		slog.Warn("failed to count failed entries", "error", err)
 		return 0

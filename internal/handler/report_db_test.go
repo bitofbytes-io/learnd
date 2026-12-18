@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,12 +91,12 @@ func midday(date string) time.Time {
 func TestGetReportAggregatesEntriesInRange(t *testing.T) {
 	h, pool := newReportTestHandler(t)
 	seedReportEntries(t, pool,
-		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before", tag: "outside", timeSpent: intPtr(600)},
-		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/a", tag: "go", timeSpent: intPtr(61)},
-		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/b", tag: "go", runtimeSeconds: intPtr(61), sourceType: "youtube"},
-		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/c", tag: "db", timeSpent: intPtr(120)},
+		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before", tag: "outside", timeSpent: new(600)},
+		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/a", tag: "go", timeSpent: new(61)},
+		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/b", tag: "go", runtimeSeconds: new(61), sourceType: "youtube"},
+		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/c", tag: "db", timeSpent: new(120)},
 		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/d"},
-		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after", tag: "outside", timeSpent: intPtr(600)},
+		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after", tag: "outside", timeSpent: new(600)},
 	)
 
 	rec := serveReport(h.GetReport, "/api/reports?start=2026-03-10&end=2026-03-11")
@@ -146,12 +148,12 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 		return v
 	}
 	seedReportEntries(t, pool,
-		reportSeed{createdAt: at("2026-03-03T16:00:00Z"), url: "https://example.test/tue", timeSpent: intPtr(600)},
+		reportSeed{createdAt: at("2026-03-03T16:00:00Z"), url: "https://example.test/tue", timeSpent: new(600)},
 		// Monday in UTC but Sunday 23:30 EDT, so it belongs to the week of March 2.
-		reportSeed{createdAt: at("2026-03-09T03:30:00Z"), url: "https://example.test/sunday-night", runtimeSeconds: intPtr(1200)},
-		reportSeed{createdAt: at("2026-03-10T16:00:00Z"), url: "https://example.test/next-week", timeSpent: intPtr(3600)},
+		reportSeed{createdAt: at("2026-03-09T03:30:00Z"), url: "https://example.test/sunday-night", runtimeSeconds: new(1200)},
+		reportSeed{createdAt: at("2026-03-10T16:00:00Z"), url: "https://example.test/next-week", timeSpent: new(3600)},
 		reportSeed{createdAt: at("2026-03-24T16:00:00Z"), url: "https://example.test/untimed"},
-		reportSeed{createdAt: at("2026-04-01T16:00:00Z"), url: "https://example.test/after", timeSpent: intPtr(600)},
+		reportSeed{createdAt: at("2026-04-01T16:00:00Z"), url: "https://example.test/after", timeSpent: new(600)},
 	)
 
 	rec := serveReport(h.GetReport, "/api/reports?start=2026-03-04&end=2026-03-29")
@@ -163,7 +165,7 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 	// The range starts on a Wednesday, so the first week only counts Mar 4-8;
 	// the untimed week of Mar 23 gets no bar.
 	want := []string{"Week of Mar 2: 20 min, 1 entry", "Week of Mar 9: 1 hr, 1 entry"}
-	if got := reportWeekTitles(body); fmt.Sprint(got) != fmt.Sprint(want) {
+	if got := reportWeekTitles(body); !slices.Equal(got, want) {
 		t.Fatalf("week bars = %q, want %q", got, want)
 	}
 	for _, label := range []string{">Mar 2<", ">Mar 9<", ">Mar 16<", ">Mar 23<"} {
@@ -176,14 +178,46 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 	}
 }
 
-func TestGetReportShowsNoChartWithoutTrackedTime(t *testing.T) {
+func TestTakeoutRuntimeIsNotTrackedTime(t *testing.T) {
 	h, pool := newReportTestHandler(t)
-	seedReportEntries(t, pool, reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/untimed"})
+	// An explicit re-fetch can populate runtime without telling us how long the user watched.
+	if _, err := pool.Exec(t.Context(), `
+        INSERT INTO entries (source_url, normalized_url, source_type, occurred_at, youtube_takeout_at, runtime_seconds)
+        VALUES ($1, $1, 'youtube', $2, $2, 600)`, "https://www.youtube.com/watch?v=TestVideo_1", midday("2026-03-10")); err != nil {
+		t.Fatal(err)
+	}
+	const query = "?start=2026-03-09&end=2026-03-15"
+	body := serveReport(h.GetReport, "/api/reports"+query).Body.String()
+	if reportStat(t, body, "Total Entries") != "1" || reportStat(t, body, "Time Tracked") != "0 min" ||
+		strings.Contains(body, ">10 min<") || strings.Contains(body, "<svg") || !strings.Contains(body, "No time tracked in this range.") {
+		t.Fatalf("unexpected report for an untimed import: %s", body)
+	}
+	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
+	if len(records) != 2 || records[1][5] != "" {
+		t.Fatalf("expected one import with blank time spent, got %q", records)
+	}
+}
 
-	body := serveReport(h.GetReport, "/api/reports?start=2026-03-09&end=2026-03-15").Body.String()
-
-	if strings.Contains(body, "<svg") || !strings.Contains(body, "No time tracked in this range.") {
-		t.Fatalf("GetReport() body without tracked time: %s", body)
+func TestTrackedSecondsUsesPositiveTimesAndWideTotals(t *testing.T) {
+	h, pool := newReportTestHandler(t)
+	date := midday("2026-03-10")
+	seedReportEntries(t, pool,
+		reportSeed{createdAt: date, url: "https://example.test/fallback", timeSpent: new(0), runtimeSeconds: new(120)},
+		reportSeed{createdAt: date, url: "https://example.test/a", timeSpent: new(1200000000)},
+		reportSeed{createdAt: date, url: "https://example.test/b", timeSpent: new(1200000000)},
+	)
+	const query = "?start=2026-03-10&end=2026-03-10"
+	body := serveReport(h.GetReport, "/api/reports"+query).Body.String()
+	if got := reportStat(t, body, "Time Tracked"); got != "666666 hr 42 min" {
+		t.Errorf("total = %s", got)
+	}
+	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
+	times := map[string]int{}
+	for _, row := range records[1:] {
+		times[row[5]]++
+	}
+	if times["2"] != 1 || times["20000000"] != 2 {
+		t.Errorf("exported minutes: %v", times)
 	}
 }
 
@@ -214,7 +248,7 @@ func TestGetReportCountsDaysLearnedThisMonth(t *testing.T) {
 
 func TestReportEndpointsRejectInvalidDates(t *testing.T) {
 	h := NewReportHandler(nil, time.UTC)
-	for _, target := range []string{"?start=2026-13-01", "?end=yesterday", "?start=03/10/2026&end=2026-03-11"} {
+	for _, target := range []string{"?start=2026-13-01", "?end=yesterday", "?start=2026-03-02&end=2026-03-01", "?start=03/10/2026&end=2026-03-11"} {
 		for name, fn := range map[string]http.HandlerFunc{"GetReport": h.GetReport, "ExportCSV": h.ExportCSV} {
 			rec := serveReport(fn, "/api/reports"+target)
 			if rec.Code != http.StatusBadRequest {
@@ -247,9 +281,9 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 	seedReportEntries(t, pool,
 		reportSeed{createdAt: midday("2026-03-09"), url: "https://example.test/before"},
 		reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/older", title: "=HYPERLINK(\"x\")",
-			tag: "go", runtimeSeconds: intPtr(90), notes: "+1 note"},
+			tag: "go", runtimeSeconds: new(90), notes: "+1 note"},
 		reportSeed{createdAt: midday("2026-03-11"), url: "https://example.test/newer", title: "Plain, with comma",
-			tag: "db", sourceType: "podcast", timeSpent: intPtr(120), runtimeSeconds: intPtr(9999)},
+			tag: "db", sourceType: "podcast", timeSpent: new(120), runtimeSeconds: new(9999)},
 		reportSeed{createdAt: midday("2026-03-12"), url: "https://example.test/after"},
 	)
 
@@ -268,7 +302,7 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 		{"2026-03-11", "https://example.test/backdate", "", "other", "", "", "", "", "", "2026-03-11T10:03:05.123456-04:00", "2026-04-01T12:00:00-04:00"},
 		{"2026-03-10", "https://example.test/older", "'=HYPERLINK(\"x\")", "article", "go", "2", "", "'+1 note", "", "", "2026-03-10T12:00:00-04:00"},
 	}
-	if fmt.Sprint(records) != fmt.Sprint(want) {
+	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
 	}
 }
@@ -383,7 +417,7 @@ func TestReportsUseConfiguredTimeZoneDays(t *testing.T) {
 		{"2026-03-11", "https://example.test/last-moment", "", "article", "", "", "", "", "", "", "2026-03-11T23:59:59.5-04:00"},
 		{"2026-03-10", "https://example.test/first-day", "", "article", "", "", "", "", "", "", "2026-03-10T00:30:00-04:00"},
 	}
-	if fmt.Sprint(records) != fmt.Sprint(want) {
+	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
 	}
 }

@@ -7,27 +7,22 @@ import (
 	"net/url"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui"
 	"github.com/drywaters/learnd/internal/ui/pages"
 	"github.com/drywaters/learnd/internal/ui/partials"
 	"github.com/drywaters/learnd/internal/urlutil"
-	"github.com/google/uuid"
 )
 
-func buildEntryView(entry *model.Entry, summaryEnabled bool) ui.EntryView {
-	sourceHref, hasSourceHref := urlutil.SafeLinkURL(entry.SourceURL)
+func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
+	// Invalid legacy URLs are displayed as plain text.
+	href, _ := urlutil.ValidateSourceURL(entry.SourceURL)
 	return ui.EntryView{
 		Entry:          *entry,
-		SourceHref:     sourceHref,
-		HasSourceHref:  hasSourceHref,
-		SummaryEnabled: summaryEnabled,
+		SourceHref:     href,
+		SummaryEnabled: h.summaryEnabled,
+		Location:       h.loc,
 	}
-}
-
-func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
-	view := buildEntryView(entry, h.summaryEnabled)
-	view.Location = h.loc
-	return view
 }
 
 // duplicateKey is the URL that entries are grouped by when counting duplicates.
@@ -63,20 +58,26 @@ func (h *EntryHandler) buildEntryViews(ctx context.Context, entries []model.Entr
 }
 
 // renderRow writes the entry's row, keeping the dashboard page in its edit link.
-func (h *EntryHandler) renderRow(w http.ResponseWriter, r *http.Request, entry *model.Entry) {
-	entryView := h.buildEntryViews(r.Context(), []model.Entry{*entry}, dashboardReturnTo(r))[0]
+func (h *EntryHandler) renderRow(w http.ResponseWriter, r *http.Request, entry *model.Entry, returnTo string) {
+	entryView := h.buildEntryViews(r.Context(), []model.Entry{*entry}, returnTo)[0]
 	if err := partials.EntryRow(entryView).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return
 	}
 }
 
-// renderFailedBanner re-renders the dashboard's failed-jobs banner out of band,
-// so its count follows the rows as they fail or are retried.
-func (h *EntryHandler) renderFailedBanner(w http.ResponseWriter, r *http.Request) {
+// A status change may remove the row from a filtered page. Refresh the
+// count and pagination too, without discarding the capture form.
+func (h *EntryHandler) renderRowUpdate(w http.ResponseWriter, r *http.Request, entry *model.Entry) {
+	returnTo := dashboardReturnTo(r)
 	var filter ui.DashboardFilter
-	if parsed, err := url.Parse(dashboardReturnTo(r)); err == nil {
+	if parsed, err := url.Parse(returnTo); err == nil {
 		filter = parseDashboardFilter(parsed.Query())
+	}
+	if h.matchesDashboardFilter(r, entry.ID, filter) {
+		h.renderRow(w, r, entry, returnTo)
+	} else {
+		w.Header().Set("HX-Trigger-After-Swap", "refreshEntries")
 	}
 	failed := h.failedEntryCount(r.Context())
 	if err := pages.FailedJobsBanner(filter, failed, true).Render(r.Context(), w); err != nil {
@@ -84,24 +85,28 @@ func (h *EntryHandler) renderFailedBanner(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// renderDuplicateRows re-renders, out of band, every entry sharing
-// normalizedURL except skipID, so their duplicate counts stay current.
-func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Request, normalizedURL string, skipID uuid.UUID) {
-	if normalizedURL == "" {
-		return
+// The non-redirect response starts with the new entry (for a create), then
+// swaps matching rows out of band. Load at most one page and count once,
+// including matches outside that page.
+func (h *EntryHandler) renderDuplicateRows(w http.ResponseWriter, r *http.Request, normalizedURL string, created *model.Entry) {
+	var entries []model.Entry
+	if created != nil {
+		entries = append(entries, *created)
 	}
-	duplicates, err := h.entryRepo.ListByNormalizedURL(r.Context(), normalizedURL)
-	if err != nil {
-		return
-	}
-	for _, duplicate := range duplicates {
-		if duplicate.ID == skipID {
-			continue
+	if normalizedURL != "" {
+		duplicates, err := h.entryRepo.List(r.Context(), repository.ListOptions{NormalizedURL: normalizedURL, Limit: dashboardPageSize})
+		if err != nil {
+			slog.Warn("failed to list duplicates", "error", err)
 		}
-		duplicateView := h.entryView(&duplicate)
-		duplicateView.DuplicateCount = len(duplicates)
-		duplicateView.SwapOOB = true
-		if err := partials.EntryRow(duplicateView).Render(r.Context(), w); err != nil {
+		for _, entry := range duplicates {
+			if created == nil || entry.ID != created.ID {
+				entries = append(entries, entry)
+			}
+		}
+	}
+	for i, view := range h.buildEntryViews(r.Context(), entries, "") {
+		view.SwapOOB = created == nil || i > 0
+		if err := partials.EntryRow(view).Render(r.Context(), w); err != nil {
 			slog.Warn("response render stopped", "error", err)
 			return
 		}

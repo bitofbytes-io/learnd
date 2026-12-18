@@ -1,30 +1,65 @@
 package enricher
 
 import (
+	"math"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
-// ISO 8601 duration pattern (PT#H#M#S)
-var durationPattern = regexp.MustCompile(`PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?`)
+// Video and podcast feeds use ISO days/hours/minutes/seconds, clock
+// durations or integer seconds. Discard fractional seconds consistently.
+var (
+	isoDuration   = regexp.MustCompile(`^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?)?$`)
+	clockDuration = regexp.MustCompile(`^(?:(\d+):)?(\d+):([0-5]?\d)(?:\.\d+)?$`)
+)
 
-// parseDuration converts ISO 8601 duration to seconds
-func parseDuration(duration string) int {
-	matches := durationPattern.FindStringSubmatch(duration)
-	if len(matches) == 0 {
+func parseDuration(raw string) int {
+	raw = strings.TrimSpace(raw)
+	switch {
+	case strings.HasPrefix(raw, "P"):
+		parts := isoDuration.FindStringSubmatch(raw)
+		if parts == nil || strings.HasSuffix(raw, "T") {
+			return 0
+		}
+		return durationSeconds(parts[1:], []int{86400, 3600, 60, 1})
+	case strings.Contains(raw, ":"):
+		parts := clockDuration.FindStringSubmatch(raw)
+		if parts == nil {
+			return 0
+		}
+		if parts[1] != "" {
+			minutes, err := strconv.Atoi(parts[2])
+			if err != nil || minutes >= 60 {
+				return 0
+			}
+		}
+		return durationSeconds(parts[1:], []int{3600, 60, 1})
+	default:
+		return positiveSeconds(raw)
+	}
+}
+
+func positiveSeconds(raw string) int {
+	n, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 31)
+	if err != nil {
 		return 0
 	}
+	return int(n)
+}
 
-	var hours, minutes, seconds int
-	if matches[1] != "" {
-		hours, _ = strconv.Atoi(matches[1])
+// Reject values that cannot fit in the database before doing arithmetic.
+func durationSeconds(parts []string, units []int) int {
+	total := 0
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil || n > (math.MaxInt32-total)/units[i] {
+			return 0
+		}
+		total += n * units[i]
 	}
-	if matches[2] != "" {
-		minutes, _ = strconv.Atoi(matches[2])
-	}
-	if matches[3] != "" {
-		seconds, _ = strconv.Atoi(matches[3])
-	}
-
-	return hours*3600 + minutes*60 + seconds
+	return total
 }

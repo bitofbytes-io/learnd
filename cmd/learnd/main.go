@@ -84,7 +84,6 @@ func run() error {
 
 	// Initialize repositories
 	entryRepo := repository.NewEntryRepository(pool)
-	summaryCacheRepo := repository.NewSummaryCacheRepository(pool)
 
 	var providers []enricher.Enricher
 	if cfg.YouTubeAPIKey != "" {
@@ -111,10 +110,7 @@ func run() error {
 	}
 
 	// Initialize and start background worker
-	bgWorker := worker.New(entryRepo, summaryCacheRepo, enrichRegistry, sum, worker.Config{
-		Interval:  10 * time.Second,
-		BatchSize: 5,
-	})
+	bgWorker := worker.New(entryRepo, enrichRegistry, sum, worker.Config{})
 	bgWorker.Start(ctx)
 
 	// Create server

@@ -15,7 +15,6 @@ import (
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/testdb"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const testAPIToken = "test-api-token"
@@ -32,12 +31,7 @@ func newTestRouter(t *testing.T) (http.Handler, *repository.EntryRepository) {
 // the auth group. An unreachable database turns /ready into a 503 while
 // /health keeps reporting that the process is up.
 func TestProbesBypassAuth(t *testing.T) {
-	unreachable, err := pgxpool.New(context.Background(), "postgres://learnd:secret@127.0.0.1:1/learnd?sslmode=disable&connect_timeout=1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(unreachable.Close)
-
+	down := pingerFunc(func(context.Context) error { return errors.New("unreachable") })
 	cfg := &config.Config{APIToken: testAPIToken, SecureCookies: true, Location: time.UTC}
 	tests := []struct {
 		name     string
@@ -46,9 +40,9 @@ func TestProbesBypassAuth(t *testing.T) {
 		wantCode int
 		wantBody string
 	}{
-		{"health", unreachable, "/health", http.StatusOK, "ok"},
+		{"health", down, "/health", http.StatusOK, "ok"},
 		{"ready ok", pingerFunc(func(context.Context) error { return nil }), "/ready", http.StatusOK, `{"status":"ok","db":"ok"}`},
-		{"ready unreachable db", unreachable, "/ready", http.StatusServiceUnavailable, `{"status":"degraded","db":"error"}`},
+		{"ready unreachable db", down, "/ready", http.StatusServiceUnavailable, `{"status":"degraded","db":"error"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,8 +94,43 @@ func TestBearerTokenCanCreateEntry(t *testing.T) {
 	}
 }
 
+func TestDuplicateCaptureRequiresConfirmation(t *testing.T) {
+	router, repo := newTestRouter(t)
+	const source = "https://example.test/article"
+	if _, err := repo.Create(t.Context(), &model.CreateEntryInput{SourceURL: source, NormalizedURL: source}); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"url": {source + "?utm_source=test"}}
+	post := func() *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/entries", strings.NewReader(form.Encode()))
+		req.Header.Set("Authorization", "Bearer "+testAPIToken)
+		req.Header.Set("HX-Current-URL", "https://learnd.test/")
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("capture status %d: %s", rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+	if rec := post(); rec.Header().Get("HX-Redirect") != "" || !strings.Contains(rec.Body.String(), `name="allow_duplicate" value="1"`) {
+		t.Fatalf("missing duplicate confirmation: %s", rec.Body.String())
+	}
+	if n, err := repo.CountFiltered(t.Context(), repository.ListOptions{}); err != nil || n != 1 {
+		t.Fatalf("before confirmation: count=%d err=%v", n, err)
+	}
+	form.Set("allow_duplicate", "1")
+	if got := post().Header().Get("HX-Redirect"); got != "/" {
+		t.Fatalf("after confirmation: HX-Redirect = %q", got)
+	}
+	if n, err := repo.CountFiltered(t.Context(), repository.ListOptions{}); err != nil || n != 2 {
+		t.Fatalf("after confirmation: count=%d err=%v", n, err)
+	}
+}
+
 func TestEntryJSONReadRoutesAreRemoved(t *testing.T) {
-	router, _ := newTestRouter(t)
+	router := New(&config.Config{APIToken: testAPIToken, Location: time.UTC}, nil, nil, false).Router()
 
 	for _, path := range []string{"/api/entries", "/api/entries/00000000-0000-0000-0000-000000000000"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)

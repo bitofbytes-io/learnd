@@ -1,6 +1,7 @@
 package enricher
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -170,43 +171,23 @@ func findPrimaryContentNode(doc *html.Node) *html.Node {
 		return nil
 	}
 
-	var article *html.Node
-	var main *html.Node
-	var body *html.Node
-
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode {
-			switch n.Data {
-			case "article":
-				if article == nil {
-					article = n
-				}
-			case "main":
-				if main == nil {
-					main = n
-				}
-			case "body":
-				body = n
+	var main, body *html.Node
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		switch n.Data {
+		case "article":
+			return n
+		case "main":
+			if main == nil {
+				main = n
 			}
+		case "body":
+			body = n
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
 	}
-
-	walk(doc)
-
-	if article != nil {
-		return article
-	}
-	if main != nil {
-		return main
-	}
-	if body != nil {
-		return body
-	}
-	return doc
+	return cmp.Or(main, body, doc)
 }
 
 func countWords(n *html.Node) int {
@@ -235,18 +216,18 @@ func countWords(n *html.Node) int {
 // classifySourceType checks known platforms before falling back to og:type.
 func classifySourceType(sourceURL *url.URL, ogType string) model.SourceType {
 	domain := strings.ToLower(sourceURL.Hostname())
-	spotify := domain == "spotify.com" || strings.HasSuffix(domain, ".spotify.com")
+	onDomain := func(host string) bool { return domain == host || strings.HasSuffix(domain, "."+host) }
 
 	switch {
-	case strings.Contains(domain, "youtube.com") || strings.Contains(domain, "youtu.be"):
+	case onDomain("youtube.com") || onDomain("youtu.be"):
 		return model.SourceTypeYouTube
-	case strings.Contains(domain, "podcasts.apple.com"), spotify && strings.HasPrefix(sourceURL.Path, "/episode/"):
+	case onDomain("podcasts.apple.com"), onDomain("spotify.com") && strings.HasPrefix(sourceURL.Path, "/episode/"):
 		return model.SourceTypePodcast
-	case strings.Contains(domain, "medium.com") || strings.Contains(domain, "dev.to") ||
-		strings.Contains(domain, "blog") || strings.Contains(domain, "substack.com"):
+	case onDomain("medium.com") || onDomain("dev.to") ||
+		strings.Contains(domain, "blog") || onDomain("substack.com"):
 		return model.SourceTypeArticle
 	case strings.Contains(domain, "docs.") || strings.Contains(domain, "documentation") ||
-		strings.Contains(domain, "pkg.go.dev") || strings.Contains(domain, "developer."):
+		onDomain("pkg.go.dev") || strings.Contains(domain, "developer."):
 		return model.SourceTypeDoc
 	}
 

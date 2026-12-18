@@ -5,10 +5,27 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/drywaters/learnd/internal/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
+
+// Tracked time is explicit time first, then a positive runtime estimate.
+// Takeout records a viewing event, never how much of the video was watched.
+const trackedSecondsSQL = `CASE
+	WHEN time_spent_seconds > 0 THEN time_spent_seconds
+	WHEN youtube_takeout_at IS NULL AND runtime_seconds > 0 THEN runtime_seconds
+	ELSE 0 END`
+
+// ExportEntry is the CSV projection, including the key for the next page.
+type ExportEntry struct {
+	ID                                uuid.UUID
+	ActivityAt                        time.Time
+	SourceURL, Title, SourceType, Tag string
+	TrackedSeconds                    int
+	Quantity, Notes, Summary          string
+	OccurredAt                        *time.Time
+	CreatedAt                         time.Time
+}
 
 // ActivitySnapshot reads every page of an export from the same version of
 // the journal, even if an entry's editable activity time changes mid-export.
@@ -33,14 +50,16 @@ func (s *ActivitySnapshot) Close(ctx context.Context) {
 // ListActivityBetween returns up to limit entries with activity in [start, end),
 // newest first, ordered by (activity time, id) so pages never skip or repeat an
 // entry. Pass the last entry of the previous page as after, or nil to start.
-func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end time.Time, after *model.Entry, limit int) ([]model.Entry, error) {
+func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end time.Time, after *ExportEntry, limit int) ([]ExportEntry, error) {
 	var afterActivityAt *time.Time
 	var afterID *uuid.UUID
 	if after != nil {
-		afterActivityAt, afterID = new(after.ActivityTime()), &after.ID
+		afterActivityAt, afterID = &after.ActivityAt, &after.ID
 	}
 
-	query := `SELECT ` + entryColumns + ` FROM entries
+	query := `SELECT id, ` + activityTimeSQL + `, source_url, COALESCE(title,''), source_type,
+		COALESCE(tag,''), ` + trackedSecondsSQL + `, COALESCE(quantity::text,''), COALESCE(notes,''),
+		COALESCE(summary_text,''), occurred_at, created_at FROM entries
 		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		  AND ($3::timestamptz IS NULL OR (` + activityTimeSQL + `, id) < ($3, $4::uuid))
 		ORDER BY ` + activityTimeSQL + ` DESC, id DESC
@@ -50,9 +69,7 @@ func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end t
 	if err != nil {
 		return nil, fmt.Errorf("failed to list entries: %w", err)
 	}
-	defer rows.Close()
-
-	return scanEntries(rows)
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ExportEntry])
 }
 
 // TagAggregation represents aggregated stats for a tag
@@ -75,10 +92,10 @@ type TypeAggregation struct {
 // the rows gives the report totals.
 func (r *EntryRepository) AggregateByTag(ctx context.Context, start, end time.Time) ([]TagAggregation, error) {
 	query := `
-		SELECT COALESCE(tag, ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
+		SELECT COALESCE(tag, ''), COUNT(*), SUM(` + trackedSecondsSQL + `)
 		FROM entries
 		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
-		GROUP BY COALESCE(tag, '')
+		GROUP BY 1
 		ORDER BY 3 DESC, 2 DESC, 1
 	`
 
@@ -97,11 +114,11 @@ func (r *EntryRepository) AggregateByTag(ctx context.Context, start, end time.Ti
 // entries with activity in [start, end)
 func (r *EntryRepository) AggregateByType(ctx context.Context, start, end time.Time) ([]TypeAggregation, error) {
 	query := `
-		SELECT COALESCE(NULLIF(BTRIM(source_type), ''), ''), COUNT(*), COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
+		SELECT COALESCE(BTRIM(source_type), ''), COUNT(*), SUM(` + trackedSecondsSQL + `)
 		FROM entries
 		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
-		GROUP BY COALESCE(NULLIF(BTRIM(source_type), ''), '')
-		ORDER BY COUNT(*) DESC
+		GROUP BY 1
+		ORDER BY 2 DESC, 1
 	`
 
 	rows, err := r.pool.Query(ctx, query, start, end)
@@ -128,7 +145,7 @@ type WeekAggregation struct {
 func (r *EntryRepository) AggregateByWeek(ctx context.Context, start, end time.Time, tz string) ([]WeekAggregation, error) {
 	query := `
 		SELECT date_trunc('week', ` + activityTimeSQL + ` AT TIME ZONE $3)::date AS week, COUNT(*),
-		       COALESCE(SUM(COALESCE(time_spent_seconds, CASE WHEN youtube_takeout_at IS NULL THEN runtime_seconds END, 0)), 0)::int
+		       SUM(` + trackedSecondsSQL + `)
 		FROM entries
 		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		GROUP BY week

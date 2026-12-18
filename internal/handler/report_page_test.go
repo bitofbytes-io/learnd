@@ -14,6 +14,7 @@ func TestReportsPagePrefillsDefaultDateRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := NewReportHandler(nil, loc)
+	handler.now = func() time.Time { return time.Date(2026, time.April, 1, 2, 0, 0, 0, time.UTC) }
 	req := httptest.NewRequest(http.MethodGet, "/reports", nil)
 	rec := httptest.NewRecorder()
 
@@ -23,9 +24,7 @@ func TestReportsPagePrefillsDefaultDateRange(t *testing.T) {
 		t.Fatalf("ReportsPage() status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	today := time.Now().In(loc)
-	startDate := today.AddDate(0, 0, -30).Format("2006-01-02")
-	endDate := today.Format("2006-01-02")
+	const startDate, endDate = "2026-03-01", "2026-03-31"
 	body := rec.Body.String()
 
 	if !strings.Contains(body, `id="start"`) || !strings.Contains(body, `value="`+startDate+`"`) {

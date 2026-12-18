@@ -132,7 +132,7 @@ const storeSummaryCacheSQL = `
 
 // CompleteSummary commits the entry and optional cache atomically. Lock ordering
 // matches ResetSummary: entry first, cache second. Losing ownership writes neither.
-func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, result *SummaryResult, cache *model.SummaryCache) error {
+func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, result *model.Summary, cacheResult bool) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -151,8 +151,9 @@ func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, 
 	if command.RowsAffected() == 0 {
 		return ErrClaimLost
 	}
-	if cache != nil {
-		_, err = tx.Exec(ctx, storeSummaryCacheSQL, cache.URLHash, cache.CanonicalURL, cache.SummaryText, cache.Provider, cache.Model, cache.Version)
+	if cacheResult {
+		url := claim.summaryURL()
+		_, err = tx.Exec(ctx, storeSummaryCacheSQL, SummaryURLHash(url), url, result.Text, result.Provider, result.Model, result.Version)
 		if err != nil {
 			return fmt.Errorf("cache summary: %w", err)
 		}
@@ -191,7 +192,7 @@ func (r *EntryRepository) RetryFailedJobs(ctx context.Context, includeSummaries 
  %[1]s_claim_token = NULL, %[1]s_lease_expires_at = NULL%[2]s
  WHERE id IN (SELECT id FROM entries WHERE %[1]s_status = 'failed'
  ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)`
-	command, err := tx.Exec(ctx, fmt.Sprintf(requeue, EnrichmentJob, ", enriched_at = NULL, updated_at = NOW()"), MaxBulkRetry)
+	command, err := tx.Exec(ctx, fmt.Sprintf(requeue, EnrichmentJob, ", enriched_at = NULL"), MaxBulkRetry)
 	if err != nil {
 		return FailedJobs{}, fmt.Errorf("requeue failed enrichments: %w", err)
 	}
@@ -213,6 +214,12 @@ func SummaryURLHash(canonicalURL string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(canonicalURL)))
 }
 
+var (
+	ErrEntryNotFound          = errors.New("entry not found")
+	ErrSummaryContentRequired = errors.New("save a title or description before requesting a summary")
+	ErrEnrichmentRequired     = errors.New("fetch metadata before requesting a summary")
+)
+
 // ResetSummary preserves the displayed summary while revoking current work and
 // forcing the next attempt to obtain fresh content from the configured provider.
 func (r *EntryRepository) ResetSummary(ctx context.Context, id uuid.UUID) error {
@@ -222,13 +229,27 @@ func (r *EntryRepository) ResetSummary(ctx context.Context, id uuid.UUID) error 
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var canonicalURL string
-	err = tx.QueryRow(ctx, `UPDATE entries SET summary_status = 'pending', summary_error = NULL,
- summary_force_refresh = TRUE, summary_claim_token = NULL, summary_lease_expires_at = NULL
- WHERE id = $1 RETURNING COALESCE(canonical_url, source_url)`, id).Scan(&canonicalURL)
+	var ready bool
+	var content model.Entry
+	// Lock first so a concurrent re-fetch cannot change eligibility between
+	// the check and the reset. Never invalidate a cache for an ineligible row.
+	err = tx.QueryRow(ctx, `SELECT COALESCE(NULLIF(canonical_url, ''), source_url), enrichment_status = 'ok', title, description
+ FROM entries WHERE id = $1 FOR UPDATE`, id).Scan(&canonicalURL, &ready, &content.Title, &content.Description)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return ErrEntryNotFound
 	}
 	if err != nil {
+		return fmt.Errorf("check summary eligibility: %w", err)
+	}
+	if !ready {
+		return ErrEnrichmentRequired
+	}
+	if !content.HasSummaryContent() {
+		return ErrSummaryContentRequired
+	}
+	if _, err = tx.Exec(ctx, `UPDATE entries SET summary_status = 'pending', summary_error = NULL,
+ summary_force_refresh = TRUE, summary_claim_token = NULL, summary_lease_expires_at = NULL
+ WHERE id = $1`, id); err != nil {
 		return fmt.Errorf("reset summary: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM summary_cache WHERE url_hash = $1`, SummaryURLHash(canonicalURL)); err != nil {

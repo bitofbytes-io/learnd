@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/drywaters/learnd/internal/urlutil"
 	"golang.org/x/net/html"
 )
 
@@ -248,7 +248,7 @@ func (r *activityRow) readActivityLine(raw, normalized string) {
 	case normalized == "Watched" || strings.HasPrefix(normalized, "Watched ") ||
 		(r.linkSeen && normalizeSpace(raw[:r.linkStart]) == "Watched"):
 		if r.linkSeen && normalizeSpace(raw[:r.linkStart]) == "Watched" {
-			if canonical, ok := CanonicalYouTubeURL(r.linkHref); ok {
+			if canonical, ok := urlutil.CanonicalYouTubeURL(r.linkHref); ok {
 				r.event.URL = canonical
 				label := normalizeSpace(raw[r.linkStart:r.linkEnd])
 				if !isURLTitle(label) {
@@ -277,45 +277,6 @@ func isURLTitle(label string) bool {
 		strings.HasPrefix(low, "//") || strings.HasPrefix(low, "www.youtube.com/") ||
 		strings.HasPrefix(low, "youtube.com/") || strings.HasPrefix(low, "m.youtube.com/") ||
 		strings.HasPrefix(low, "music.youtube.com/") || strings.HasPrefix(low, "youtu.be/")
-}
-
-// CanonicalYouTubeURL returns the canonical watch URL for a supported video
-// link. It never follows redirects, uses DNS, or keeps tracking parameters.
-func CanonicalYouTubeURL(raw string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawPath != "" {
-		return "", false
-	}
-
-	var id string
-	switch strings.ToLower(u.Host) {
-	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com":
-		switch {
-		case u.Path == "/watch":
-			query, err := url.ParseQuery(u.RawQuery)
-			if err != nil || len(query["v"]) != 1 {
-				return "", false
-			}
-			id = query["v"][0]
-		case strings.HasPrefix(u.Path, "/shorts/"):
-			id = strings.TrimPrefix(u.Path, "/shorts/")
-		case strings.HasPrefix(u.Path, "/live/"):
-			id = strings.TrimPrefix(u.Path, "/live/")
-		}
-	case "youtu.be":
-		id = strings.TrimPrefix(u.Path, "/")
-	}
-	if len(id) != 11 {
-		return "", false
-	}
-	for _, c := range id {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
-		default:
-			return "", false
-		}
-	}
-	return "https://www.youtube.com/watch?v=" + id, true
 }
 
 var zoneOffsets = map[string]int{

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/drywaters/learnd/internal/model"
@@ -25,10 +26,10 @@ func TestParseTag(t *testing.T) {
 		wantErr bool
 	}{
 		{"", nil, false},
-		{"golang", strPtr("golang"), false},
-		{"GoLang", strPtr("golang"), false},
-		{"machine-learning", strPtr("machine-learning"), false},
-		{"  ai  ", strPtr("ai"), false},
+		{"golang", new("golang"), false},
+		{"GoLang", new("golang"), false},
+		{"machine-learning", new("machine-learning"), false},
+		{"  ai  ", new("ai"), false},
 		{"ai,tech", nil, true},
 		{"hello world", nil, true},
 	} {
@@ -40,22 +41,23 @@ func TestParseTag(t *testing.T) {
 	}
 }
 
-func TestParseTimeSpentMinutesAndQuantity(t *testing.T) {
+func TestOptionalNumber(t *testing.T) {
 	for _, tt := range []struct {
-		input    string
-		seconds  *int
-		quantity *int
+		raw     string
+		scale   int
+		want    *int
+		invalid bool
 	}{
-		{"", nil, nil},
-		{"0", nil, nil},
-		{"-5", nil, nil},
-		{"abc", nil, nil},
-		{"5", intPtr(300), intPtr(5)},
-		{"120", intPtr(7200), intPtr(120)},
-		{"1000", intPtr(60000), intPtr(1000)},
+		{"", 1, nil, false}, {"5", 60, new(300), false}, {"35791394", 60, new(2147483640), false},
+		{"2147483647", 1, new(2147483647), false},
+		{"35791395", 60, nil, true}, {"2147483648", 1, nil, true},
+		{"abc", 1, nil, true}, {"0", 60, nil, true}, {"-1", 1, nil, true},
 	} {
-		checkParsed(t, "parseTimeSpentMinutes", tt.input, parseTimeSpentMinutes(tt.input), tt.seconds)
-		checkParsed(t, "parseQuantity", tt.input, parseQuantity(tt.input), tt.quantity)
+		got, err := optionalNumber(url.Values{"n": {tt.raw}}, "n", tt.scale)
+		if !got.Set || (err != nil) != tt.invalid {
+			t.Errorf("parse %q: got %+v, %v", tt.raw, got, err)
+		}
+		checkParsed(t, "optionalNumber", tt.raw, got.Value, tt.want)
 	}
 }
 
@@ -66,10 +68,10 @@ func TestParseOptionalString(t *testing.T) {
 	}{
 		{"", nil},
 		{" \t \n", nil},
-		{"These are my notes", strPtr("These are my notes")},
-		{"  Some notes here  ", strPtr("Some notes here")},
-		{"Notes with   multiple   spaces", strPtr("Notes with   multiple   spaces")},
-		{"a", strPtr("a")},
+		{"These are my notes", new("These are my notes")},
+		{"  Some notes here  ", new("Some notes here")},
+		{"Notes with   multiple   spaces", new("Notes with   multiple   spaces")},
+		{"a", new("a")},
 	} {
 		checkParsed(t, "parseOptionalString", tt.input, parseOptionalString(tt.input), tt.want)
 	}

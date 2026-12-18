@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -116,14 +117,17 @@ type UpdateEntryInput struct {
 	SourceType *SourceType
 }
 
-// SummaryCache represents a cached summary for a URL
-type SummaryCache struct {
-	ID           uuid.UUID
-	URLHash      string
-	CanonicalURL string
-	SummaryText  string
-	Provider     string
-	Model        string
-	Version      string
-	CreatedAt    time.Time
+// HasSummaryContent checks the fields sent to the summary provider.
+func (e *Entry) HasSummaryContent() bool {
+	return (e.Title != nil && strings.TrimSpace(*e.Title) != "") ||
+		(e.Description != nil && strings.TrimSpace(*e.Description) != "")
+}
+
+// Summary holds generated text and its provider metadata.
+type Summary struct {
+	Text        string
+	Provider    string
+	Model       string
+	Version     string
+	GeneratedAt time.Time
 }

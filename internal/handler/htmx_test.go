@@ -1,28 +1,8 @@
 package handler
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"testing"
 )
-
-func TestHTMXCurrentPath(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", nil)
-	req.Header.Set("HX-Current-URL", "https://learnd.test/?page=2")
-
-	if got := htmxCurrentPath(req); got != "/?page=2" {
-		t.Fatalf("htmxCurrentPath() = %q, want %q", got, "/?page=2")
-	}
-}
-
-func TestCaptureRedirectAfterCreate(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/entries", nil)
-	req.Header.Set("HX-Current-URL", "https://learnd.test/?page=2")
-
-	if got := captureRedirectAfterCreate(req); got != "/" {
-		t.Fatalf("captureRedirectAfterCreate() = %q, want %q", got, "/")
-	}
-}
 
 func TestSanitizeReturnTo(t *testing.T) {
 	tests := []struct {
@@ -35,6 +15,8 @@ func TestSanitizeReturnTo(t *testing.T) {
 		{name: "dashboard filters kept", raw: "/?page=2&q=go+%26+rust&tag=ai&type=doc", want: "/?page=2&q=go+%26+rust&tag=ai&type=doc"},
 		{name: "relative path rejected", raw: "dashboard", want: "/"},
 		{name: "absolute url rejected", raw: "https://evil.test/phish", want: "/"},
+		{name: "encoded slash rejected", raw: "/%2fevil.example", want: "/"},
+		{name: "encoded backslash rejected", raw: "/%5Cevil.example", want: "/"},
 		{name: "triple slash rejected", raw: "///evil.example", want: "/"},
 	}
 

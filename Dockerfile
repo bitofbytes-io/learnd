@@ -28,7 +28,7 @@ RUN addgroup -S learnd \
     && adduser -S -G learnd learnd \
     && chown -R learnd:learnd /app
 
-LABEL org.opencontainers.image.source="https://github.com/drywaters/learnd" \
+LABEL org.opencontainers.image.source="https://github.com/bitofbytes-io/learnd" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.title="learnd" \

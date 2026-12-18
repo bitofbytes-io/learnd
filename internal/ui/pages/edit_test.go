@@ -6,9 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
-	"slices"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,26 +22,23 @@ import (
 
 func TestEditPage(t *testing.T) {
 	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-	str := func(s string) *string { return &s }
-	num := func(n int) *int { return &n }
-
 	full := ui.EntryView{
 		Entry: model.Entry{
 			ID:               id,
 			CreatedAt:        time.Date(2025, time.March, 4, 10, 0, 0, 0, time.UTC),
 			SourceURL:        "https://example.test/articles/go",
-			Domain:           str("example.test"),
-			Tag:              str("go-lang"),
-			TimeSpentSeconds: num(1800),
-			Quantity:         num(12),
-			Notes:            str("read twice"),
-			Title:            str("Go Tips"),
-			Description:      str("A short intro"),
-			SummaryText:      str("Summary body"),
-			SourceType:       model.SourceTypePodcast,
+			Domain:           new("example.test"),
+			Tag:              new("go-lang"),
+			TimeSpentSeconds: new(1800),
+			Quantity:         new(12),
+			Notes:            new("read twice"),
+			Title:            new("Go Tips"),
+			Description:      new("A short intro"),
+			SummaryText:      new("Summary body"),
+			SourceType:       model.SourceTypePodcast, EnrichmentStatus: model.StatusOK,
 		},
-		SourceHref:    "https://example.test/articles/go",
-		HasSourceHref: true,
+		SourceHref:     "https://example.test/articles/go",
+		SummaryEnabled: true,
 	}
 	bare := ui.EntryView{Entry: model.Entry{
 		ID:         id,
@@ -84,6 +82,8 @@ func TestEditPage(t *testing.T) {
 				`id="title" name="title" value="Go Tips"`,
 				`id="description" name="description" value="A short intro"`,
 				`>Summary body</textarea>`,
+				`id="summary-error" role="alert"`,
+				`hx-target="#summary-error" hx-swap="innerHTML"`,
 				`<option value="podcast" selected>Podcast</option>`,
 				`<a href="/?page=2" hx-boost="false"`,
 				"Save Changes",
@@ -106,7 +106,7 @@ func TestEditPage(t *testing.T) {
 				"not a link</span>",
 				`<datalist id="tag-suggestions"></datalist>`,
 			},
-			absent: []string{"target=\"_blank\"", ">Domain<"},
+			absent: []string{"target=\"_blank\"", ">Domain<", "refresh-summary"},
 		},
 		{
 			name:     "long source URL is truncated",
@@ -124,7 +124,7 @@ func TestEditPage(t *testing.T) {
 	}
 }
 
-func TestEditPageSummaryRequest(t *testing.T) {
+func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 	if _, err := exec.LookPath("google-chrome"); err != nil {
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
 			t.Fatal(err)
@@ -134,20 +134,19 @@ func TestEditPageSummaryRequest(t *testing.T) {
 
 	const original = "First line\nSecond line"
 	tests := []struct {
-		name    string
-		initial string
-		edits   []string
-		want    []string // nil means omitted, an empty string means explicitly cleared.
+		name  string
+		edits []map[string]string
+		want  url.Values
 	}{
-		{"unchanged empty", "", []string{}, nil},
-		{"unchanged", original, []string{}, nil},
-		{"reverted", original, []string{"draft", original}, nil},
-		{"cleared", original, []string{""}, []string{""}},
-		{"replaced", original, []string{"New & improved"}, []string{"New & improved"}},
+		{"notes only", []map[string]string{{"notes": "updated notes"}}, url.Values{"notes": {"updated notes"}}},
+		{"reverted", []map[string]string{{"summary": "draft", "title": "draft"}, {"summary": original, "title": ""}}, url.Values{}},
+		{"cleared", []map[string]string{{"description": "", "summary": ""}}, url.Values{"description": {""}, "summary": {""}}},
+		{"replaced", []map[string]string{{"summary": "New & improved", "title": "Title", "source_type": "article"}}, url.Values{"summary": {"New & improved"}, "title": {"Title"}, "source_type": {"article"}}},
+		{"changed activity", []map[string]string{{"occurred_at": "2025-01-01T10:12"}}, url.Values{"occurred_at": {"2025-01-01T10:12"}, "occurred_at_offset": {""}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SummaryText: &tt.initial}}
+			entry := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SummaryText: new(original), Description: new("Old"), SourceType: model.SourceTypeOther, OccurredAt: new(time.Unix(1234567890, 123456000))}}
 			// Keep the success redirect on the same page.
 			page := renderPage(t, EditPage(entry, "#done", nil))
 			edits, err := json.Marshal(tt.edits)
@@ -157,13 +156,15 @@ func TestEditPageSummaryRequest(t *testing.T) {
 			// Drive the rendered form after HTMX has bound its event handlers.
 			page = strings.Replace(page, "</body>", `<script>
 				window.addEventListener("load", () => {
-					const summary = document.getElementById("summary");
-					for (const value of `+string(edits)+`) {
-						summary.value = value;
-						summary.dispatchEvent(new Event("input", {bubbles: true}));
+					const form = document.querySelector('form[hx-put]');
+					for (const changes of `+string(edits)+`) {
+						for (const [name, value] of Object.entries(changes)) {
+							const field = form.elements[name];
+							field.value = value;
+							field.dispatchEvent(new Event("input", {bubbles: true}));
+						}
 					}
-					document.getElementById("notes").value = "updated notes";
-					summary.form.requestSubmit();
+					form.requestSubmit();
 				});
 			</script></body>`, 1)
 
@@ -182,11 +183,8 @@ func TestEditPageSummaryRequest(t *testing.T) {
 				if err := r.ParseForm(); err != nil {
 					t.Error(err)
 				}
-				if r.Header.Get("HX-Request") != "true" || r.PostForm.Get("notes") != "updated notes" {
-					t.Error("expected an HTMX submission with updated notes")
-				}
-				if got := r.PostForm["summary"]; !slices.Equal(got, tt.want) {
-					t.Errorf("submitted summary = %q, want %q", got, tt.want)
+				if r.Header.Get("HX-Request") != "true" || !reflect.DeepEqual(r.PostForm, tt.want) {
+					t.Errorf("submitted fields = %q, want %q", r.PostForm, tt.want)
 				}
 				w.WriteHeader(http.StatusNoContent)
 			})

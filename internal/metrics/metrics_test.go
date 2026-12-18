@@ -20,21 +20,12 @@ import (
 
 func scrape(t *testing.T, reg *prometheus.Registry) string {
 	t.Helper()
-	srv := httptest.NewServer(Handler(reg))
-	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/metrics")
-	if err != nil {
-		t.Fatal(err)
+	rec := httptest.NewRecorder()
+	Handler(reg).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics = %d: %s", rec.Code, rec.Body.String())
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /metrics = %d: %s", resp.StatusCode, body)
-	}
-	return string(body)
+	return rec.Body.String()
 }
 
 func assertContains(t *testing.T, body string, series ...string) {
@@ -193,26 +184,21 @@ func TestPoolCollectorExportsPoolStats(t *testing.T) {
 }
 
 func TestHandlerServesOnlyMetrics(t *testing.T) {
-	srv := httptest.NewServer(Handler(NewRegistry()))
-	defer srv.Close()
-
-	for path, want := range map[string]int{"/": http.StatusNotFound, "/health": http.StatusNotFound, "/metrics/x": http.StatusNotFound} {
-		resp, err := http.Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
+	h := Handler(NewRegistry())
+	for _, tt := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/", http.StatusNotFound},
+		{http.MethodGet, "/health", http.StatusNotFound},
+		{http.MethodGet, "/metrics/x", http.StatusNotFound},
+		{http.MethodPost, "/metrics", http.StatusMethodNotAllowed},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+		if rec.Code != tt.want {
+			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, rec.Code, tt.want)
 		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
-		}
-	}
-	resp, err := http.Post(srv.URL+"/metrics", "text/plain", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST /metrics = %d, want %d", resp.StatusCode, http.StatusMethodNotAllowed)
 	}
 }
 
@@ -243,11 +229,7 @@ func TestStartServesMetricsAndShutsDown(t *testing.T) {
 	}
 }
 
-func TestStartIsOptional(t *testing.T) {
-	if srv := Start(Disabled, NewRegistry()); srv != nil {
-		t.Fatal("METRICS_ADDR=off should not start a listener")
-	}
-
+func TestStartToleratesBusyAddress(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

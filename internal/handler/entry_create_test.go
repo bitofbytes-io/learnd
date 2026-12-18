@@ -10,25 +10,16 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestBuildEntryViewMarksSafeSourceLinks(t *testing.T) {
-	entry := createTestEntry(uuid.New())
-	entry.SourceURL = "https://Example.com/path"
-
-	view := buildEntryView(entry, false)
-
-	if !view.HasSourceHref || view.SourceHref != "https://example.com/path" {
-		t.Fatalf("SourceHref = %q/%t, want safe link", view.SourceHref, view.HasSourceHref)
-	}
-}
-
-func TestBuildEntryViewLeavesUnsafeLegacyURLAsText(t *testing.T) {
-	entry := createTestEntry(uuid.New())
-	entry.SourceURL = "javascript:alert(1)"
-
-	view := buildEntryView(entry, false)
-
-	if view.HasSourceHref || view.SourceHref != "" {
-		t.Fatalf("SourceHref = %q/%t, want no safe link", view.SourceHref, view.HasSourceHref)
+func TestEntrySourceLink(t *testing.T) {
+	h := &EntryHandler{}
+	for raw, want := range map[string]string{
+		"https://Example.com/path":            "https://example.com/path",
+		"https://[2001:4860:4860::8888]/path": "https://[2001:4860:4860::8888]/path",
+		"javascript:alert(1)":                 "",
+	} {
+		if view := h.entryView(&model.Entry{SourceURL: raw}); view.SourceHref != want {
+			t.Errorf("source link for %q = %q, want %q", raw, view.SourceHref, want)
+		}
 	}
 }
 
@@ -45,7 +36,11 @@ func TestCreateStoresValidatedSourceURL(t *testing.T) {
 	mock := &mockEntryRepo{entry: createTestEntry(uuid.New())}
 	form := url.Values{"url": {"https://Example.com/path/?utm_source=x#section"}}
 	req := entryFormRequest(http.MethodPost, "/api/entries", form)
-	serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	req.Header.Set("HX-Current-URL", "https://learnd.test/?page=2")
+	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	if got := rec.Header().Get("HX-Redirect"); got != "/" {
+		t.Errorf("HX-Redirect = %q, want /", got)
+	}
 
 	gotInput := mock.createInput
 	if gotInput == nil {
@@ -68,6 +63,9 @@ func TestCreateRerendersExistingDuplicates(t *testing.T) {
 	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
 
 	body := rec.Body.String()
+	if mock.duplicateCountCalls != 1 {
+		t.Errorf("duplicate count calls = %d, want one for the whole response", mock.duplicateCountCalls)
+	}
 	newRow := strings.Index(body, `id="entry-`+created.ID.String()+`"`)
 	oldRow := strings.Index(body, `id="entry-`+older.ID.String()+`"`)
 	if newRow < 0 || oldRow < newRow {
@@ -78,5 +76,18 @@ func TestCreateRerendersExistingDuplicates(t *testing.T) {
 	}
 	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != 1 {
 		t.Fatalf("Create() rendered %d OOB rows, want 1 (the older duplicate)", got)
+	}
+}
+
+func TestCreateBoundsDuplicateRows(t *testing.T) {
+	entry := createTestEntry(uuid.New())
+	mock := &mockEntryRepo{entry: entry}
+	for range dashboardPageSize + 1 {
+		mock.duplicates = append(mock.duplicates, *createTestEntry(uuid.New()))
+	}
+	req := entryFormRequest(http.MethodPost, "/api/entries", url.Values{"url": {entry.SourceURL}, "allow_duplicate": {"1"}})
+	body := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK).Body.String()
+	if got := strings.Count(body, `hx-swap-oob="outerHTML"`); got != dashboardPageSize || !strings.Contains(body, "Duplicate x21") {
+		t.Fatalf("rendered %d rows, want one page with the full count", got)
 	}
 }

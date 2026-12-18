@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -74,7 +73,7 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 		CanonicalURL: pageURL.String(),
 		Domain:       parsedURL.Hostname(),
 		SourceType:   model.SourceTypePodcast,
-		Metadata: map[string]interface{}{
+		Metadata: map[string]any{
 			"podcast_id": podcastID,
 			"episode_id": episodeID,
 		},
@@ -83,7 +82,7 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 	// Extract metadata from HTML
 	extractPodcastMetadata(doc, result)
 	if result.RuntimeSeconds == nil {
-		slog.Info("podcast duration not found", "url", rawURL)
+		slog.Debug("podcast duration not found", "podcast_id", podcastID)
 	}
 
 	return result, nil
@@ -102,7 +101,7 @@ func extractPodcastMetadata(doc *html.Node, result *Result) {
 			case "music:duration":
 				// Require the whole value to be a positive integer so malformed
 				// metadata cannot suppress a valid JSON-LD duration below.
-				if seconds, err := strconv.Atoi(strings.TrimSpace(content)); err == nil && seconds > 0 {
+				if seconds := positiveSeconds(content); seconds > 0 {
 					result.RuntimeSeconds = &seconds
 				}
 			case "music:release_date":
@@ -155,7 +154,7 @@ func parseJSONLDDuration(content string) int {
 		return 0
 	}
 
-	var data interface{}
+	var data any
 	decoder := json.NewDecoder(strings.NewReader(content))
 	decoder.UseNumber()
 	if err := decoder.Decode(&data); err != nil {
@@ -165,9 +164,9 @@ func parseJSONLDDuration(content string) int {
 	return findDurationSeconds(data)
 }
 
-func findDurationSeconds(data interface{}) int {
+func findDurationSeconds(data any) int {
 	switch value := data.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		if seconds := parseDurationValue(value["duration"]); seconds > 0 {
 			return seconds
 		}
@@ -176,7 +175,7 @@ func findDurationSeconds(data interface{}) int {
 				return seconds
 			}
 		}
-	case []interface{}:
+	case []any:
 		for _, child := range value {
 			if seconds := findDurationSeconds(child); seconds > 0 {
 				return seconds
@@ -187,80 +186,18 @@ func findDurationSeconds(data interface{}) int {
 	return 0
 }
 
-func parseDurationValue(value interface{}) int {
+func parseDurationValue(value any) int {
 	switch duration := value.(type) {
 	case string:
-		return parseDurationString(duration)
+		return parseDuration(duration)
 	case json.Number:
-		if seconds, err := duration.Int64(); err == nil && seconds > 0 {
-			return int(seconds)
-		}
-	case float64:
-		if duration > 0 {
-			return int(duration)
-		}
-	case map[string]interface{}:
-		if nested, ok := duration["value"]; ok {
-			if seconds := parseDurationValue(nested); seconds > 0 {
-				return seconds
-			}
-		}
-		if nested, ok := duration["@value"]; ok {
-			if seconds := parseDurationValue(nested); seconds > 0 {
+		return positiveSeconds(duration.String())
+	case map[string]any:
+		for _, key := range []string{"value", "@value"} {
+			if seconds := parseDurationValue(duration[key]); seconds > 0 {
 				return seconds
 			}
 		}
 	}
-
 	return 0
-}
-
-func parseDurationString(duration string) int {
-	trimmed := strings.TrimSpace(duration)
-	if trimmed == "" {
-		return 0
-	}
-
-	if strings.HasPrefix(trimmed, "P") {
-		if strings.HasPrefix(trimmed, "PT") {
-			if seconds := parseDuration(trimmed); seconds > 0 {
-				return seconds
-			}
-		}
-		if idx := strings.Index(trimmed, "T"); idx != -1 {
-			if seconds := parseDuration("PT" + trimmed[idx+1:]); seconds > 0 {
-				return seconds
-			}
-		}
-	}
-
-	if strings.Contains(trimmed, ":") {
-		if seconds := parseClockDuration(trimmed); seconds > 0 {
-			return seconds
-		}
-	}
-
-	if seconds, err := strconv.Atoi(trimmed); err == nil && seconds > 0 {
-		return seconds
-	}
-
-	return 0
-}
-
-func parseClockDuration(duration string) int {
-	parts := strings.Split(duration, ":")
-	if len(parts) != 2 && len(parts) != 3 {
-		return 0
-	}
-
-	seconds := 0
-	for _, part := range parts {
-		whole, _, _ := strings.Cut(strings.TrimSpace(part), ".")
-		value, err := strconv.Atoi(whole)
-		if err != nil {
-			return 0
-		}
-		seconds = seconds*60 + value
-	}
-	return seconds
 }

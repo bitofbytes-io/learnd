@@ -16,15 +16,10 @@ import (
 	"github.com/google/uuid"
 )
 
-func intPtr(v int) *int       { return &v }
-func strPtr(v string) *string { return &v }
-
 type mockEntryRepo struct {
 	entry      *model.Entry
 	entries    []model.Entry
 	getErr     error
-	updateErr  error
-	deleteErr  error
 	duplicates []model.Entry
 	requeued   repository.FailedJobs
 	retryErr   error
@@ -64,21 +59,35 @@ func (m *mockEntryRepo) Create(_ context.Context, input *model.CreateEntryInput)
 
 func (m *mockEntryRepo) Update(_ context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
 	m.updateID, m.updateInput = id, input
-	return m.entry, m.updateErr
+	return m.entry, m.getErr
 }
 
-func (m *mockEntryRepo) Delete(_ context.Context, id uuid.UUID) error {
+func (m *mockEntryRepo) entryError() error {
+	if m.entry == nil && m.getErr == nil {
+		return repository.ErrEntryNotFound
+	}
+	return m.getErr
+}
+
+func (m *mockEntryRepo) Delete(_ context.Context, id uuid.UUID) (string, error) {
 	m.deletedID = id
-	return m.deleteErr
+	if err := m.entryError(); err != nil {
+		return "", err
+	}
+	return m.entry.NormalizedURL, nil
 }
 
 func (m *mockEntryRepo) List(_ context.Context, opts repository.ListOptions) ([]model.Entry, error) {
 	m.listCalls = append(m.listCalls, opts)
+	if opts.NormalizedURL != "" {
+		m.listedURL = opts.NormalizedURL
+		return m.duplicates[:min(len(m.duplicates), opts.Limit)], nil
+	}
 	return m.entries, nil
 }
 
 func (m *mockEntryRepo) CountFiltered(ctx context.Context, opts repository.ListOptions) (int, error) {
-	if opts == (repository.ListOptions{Failed: true}) {
+	if opts == (repository.ListOptions{Failed: true}) || opts.FailedEnrichmentOnly {
 		return m.failedCount, m.failedCountErr
 	}
 	m.countOpts = opts
@@ -111,19 +120,14 @@ func (m *mockEntryRepo) GetDuplicateCountsByNormalizedURL(_ context.Context, nor
 	return counts, nil
 }
 
-func (m *mockEntryRepo) ListByNormalizedURL(_ context.Context, normalizedURL string) ([]model.Entry, error) {
-	m.listedURL = normalizedURL
-	return m.duplicates, nil
-}
-
-func (m *mockEntryRepo) ResetEnrichment(_ context.Context, id uuid.UUID) error {
+func (m *mockEntryRepo) ResetEnrichment(_ context.Context, id uuid.UUID) (*model.Entry, error) {
 	m.resetEnrichmentID = id
-	return nil
+	return m.entry, m.entryError()
 }
 
 func (m *mockEntryRepo) ResetSummary(_ context.Context, id uuid.UUID) error {
 	m.resetSummaryID = id
-	return nil
+	return m.entryError()
 }
 
 func (m *mockEntryRepo) RetryFailedJobs(_ context.Context, includeSummaries bool) (repository.FailedJobs, error) {
@@ -138,11 +142,11 @@ func createTestEntry(id uuid.UUID) *model.Entry {
 		UpdatedAt:        time.Now(),
 		SourceURL:        "https://example.com/test/",
 		NormalizedURL:    "https://example.com/test",
-		Tag:              strPtr("test"),
+		Tag:              new("test"),
 		SourceType:       model.SourceTypeArticle,
-		Title:            strPtr("Test Entry"),
-		Description:      strPtr("Test Description"),
-		SummaryText:      strPtr("Test Summary"),
+		Title:            new("Test Entry"),
+		Description:      new("Test Description"),
+		SummaryText:      new("Test Summary"),
 		EnrichmentStatus: model.StatusOK,
 		SummaryStatus:    model.StatusOK,
 	}
@@ -151,14 +155,7 @@ func createTestEntry(id uuid.UUID) *model.Entry {
 func setupTestHandler(repo EntryRepo, summaryEnabled bool) *chi.Mux {
 	handler := NewEntryHandler(repo, summaryEnabled, time.UTC)
 	r := chi.NewRouter()
-	r.Post("/api/entries", handler.Create)
-	r.Put("/api/entries/{id}", handler.Update)
-	r.Delete("/api/entries/{id}", handler.Delete)
-	r.Post("/api/entries/retry-failed", handler.RetryFailed)
-	r.Post("/api/entries/{id}/refresh-enrichment", handler.RefreshEnrichment)
-	r.Post("/api/entries/{id}/refresh-summary", handler.RefreshSummary)
-	r.Get("/entries/{id}/status", handler.Status)
-	r.Get("/entries/{id}/edit", handler.EditPage)
+	handler.RegisterRoutes(r)
 	return r
 }
 

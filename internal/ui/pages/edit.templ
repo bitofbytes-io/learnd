@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/textutil"
 	"github.com/drywaters/learnd/internal/ui"
 	"github.com/drywaters/learnd/internal/ui/components"
 	"github.com/drywaters/learnd/internal/ui/layout"
@@ -25,7 +26,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 						<div class="flex flex-col gap-2 text-sm">
 							<div class="flex items-center">
 								<span class="font-medium w-20" style="color: var(--color-ink-light);">URL</span>
-								if entry.HasSourceHref {
+								if entry.SourceHref != "" {
 									<a
 										href={ templ.SafeURL(entry.SourceHref) }
 										target="_blank"
@@ -77,48 +78,9 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										<label for="tag" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
 											Tag
 										</label>
-										<input
-											type="text"
-											id="tag"
-											name="tag"
-											value={ safeString(entry.Tag) }
-											class="input-field w-full text-sm"
-											placeholder="ai"
-											pattern="[a-z0-9\-]*"
-											title="Lowercase letters, numbers, and hyphens only"
-											autocomplete="off"
-											list={ tagSuggestionsID }
-										/>
-										@tagSuggestions(tags)
+										@tagInput(entry.Tag, tags, true)
 									</div>
-									<div class="sm:w-32">
-										<label for="time_spent" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-											Time (min)
-										</label>
-										<input
-											type="number"
-											id="time_spent"
-											name="time_spent"
-											value={ formatTimeSpentMinutes(entry.TimeSpentSeconds) }
-											class="input-field w-full text-sm"
-											placeholder="30"
-											min="1"
-										/>
-									</div>
-									<div class="sm:w-32">
-										<label for="quantity" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-											Quantity
-										</label>
-										<input
-											type="number"
-											id="quantity"
-											name="quantity"
-											value={ formatQuantity(entry.Quantity) }
-											class="input-field w-full text-sm"
-											placeholder="e.g. pages"
-											min="1"
-										/>
-									</div>
+									@timeAndQuantity(entry.TimeSpentSeconds, entry.Quantity)
 								</div>
 
 								<div>
@@ -131,7 +93,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										class="input-field w-full text-sm"
 										rows="2"
 										placeholder="Optional notes..."
-									>{ safeString(entry.Notes) }</textarea>
+									>{ ui.StringValue(entry.Notes) }</textarea>
 								</div>
 							</div>
 						</div>
@@ -151,7 +113,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										type="text"
 										id="title"
 										name="title"
-										value={ safeString(entry.Title) }
+										value={ ui.StringValue(entry.Title) }
 										class="input-field w-full"
 										placeholder="Entry title"
 										autocomplete="off"
@@ -166,7 +128,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										type="text"
 										id="description"
 										name="description"
-										value={ safeString(entry.Description) }
+										value={ ui.StringValue(entry.Description) }
 										class="input-field w-full"
 										placeholder="Entry description..."
 									/>
@@ -182,7 +144,8 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										class="input-field w-full"
 										rows="4"
 										placeholder="AI-generated or custom summary..."
-									>{ safeString(entry.SummaryText) }</textarea>
+									>{ ui.StringValue(entry.SummaryText) }</textarea>
+									<div id="summary-error" role="alert"></div>
 								</div>
 							</div>
 						</div>
@@ -202,11 +165,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 									name="source_type"
 									class="input-field input-select w-full"
 								>
-									<option value="youtube" selected?={ entry.SourceType == model.SourceTypeYouTube }>YouTube</option>
-									<option value="podcast" selected?={ entry.SourceType == model.SourceTypePodcast }>Podcast</option>
-									<option value="article" selected?={ entry.SourceType == model.SourceTypeArticle }>Article</option>
-									<option value="doc" selected?={ entry.SourceType == model.SourceTypeDoc }>Documentation</option>
-									<option value="other" selected?={ entry.SourceType == model.SourceTypeOther }>Other</option>
+									@sourceOptions(entry.SourceType)
 								</select>
 							</div>
 						</div>
@@ -217,7 +176,9 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 							<div class="flex items-center gap-2 w-full sm:w-auto">
 								<button
 									type="button"
+									id="refetch-metadata"
 									hx-post={ fmt.Sprintf("/api/entries/%s/refresh-enrichment", entry.ID) }
+									hx-params="none"
 									hx-swap="none"
 									class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
 									title="Re-fetch metadata from source"
@@ -225,16 +186,24 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 									@components.RefreshIcon()
 									<span>Re-fetch</span>
 								</button>
-								<button
-									type="button"
-									hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
-									hx-swap="none"
-									class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
-									title="Regenerate AI summary"
-								>
-									@components.RefreshIcon()
-									<span>Re-summarize</span>
-								</button>
+								if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK && entry.HasSummaryContent() {
+									<button
+										type="button"
+										hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
+										hx-params="none"
+										hx-target="#summary-error"
+										hx-swap="innerHTML"
+										class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
+										title="Regenerate AI summary"
+									>
+										@components.RefreshIcon()
+										<span>Re-summarize</span>
+									</button>
+								} else if entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK {
+									<span class="text-xs">Save a title or description before requesting a summary.</span>
+								} else if entry.SummaryEnabled {
+									<span class="text-xs">Re-summarize is available after a successful metadata fetch. Reload this page after fetching.</span>
+								}
 							</div>
 
 							<!-- Main actions (right side) -->
@@ -273,29 +242,29 @@ templ editScript() {
 		(function () {
 			const editForm = document.querySelector('form[hx-put]');
 			if (editForm) {
-				// A refresh may have finished or failed since the editor opened.
-				// Omit untouched text so only an intentional edit can supersede it.
-				const summary = editForm.elements.namedItem('summary');
-				const activity = editForm.elements.namedItem('occurred_at');
-				const offset = editForm.elements.namedItem('occurred_at_offset');
-				const initialActivity = activity.value;
-				const initialOffset = offset.value;
+				// Background jobs and other editors can change any untouched field.
+				const initial = new FormData(editForm);
+				const activity = editForm.elements.occurred_at;
+				const offset = editForm.elements.occurred_at_offset;
 				activity.addEventListener('input', function() {
 					// A changed wall time needs its own offset only if ambiguous.
-					offset.value = activity.value === initialActivity ? initialOffset : '';
+					offset.value = activity.value === initial.get(activity.name) ? initial.get(offset.name) : '';
 				});
 				editForm.addEventListener('htmx:configRequest', function(evt) {
 					if (evt.detail.elt !== editForm) {
 						return;
 					}
-					if (summary.value === summary.defaultValue) {
-						evt.detail.formData.delete('summary');
-					}
-					// A datetime picker displays whole seconds. Don't rewrite a
-					// stored timestamp, or supersede a concurrent edit, by accident.
-					if (activity.value === initialActivity && offset.value === initialOffset) {
-						evt.detail.formData.delete('occurred_at');
-						evt.detail.formData.delete('occurred_at_offset');
+					const data = evt.detail.formData;
+					// Keep the wall time and its offset together. Resubmitting an
+					// unchanged picker would also drop fractional seconds.
+					const timeChanged = activity.value !== initial.get(activity.name) ||
+						offset.value !== initial.get(offset.name);
+					for (const [name, value] of initial) {
+						if (name === activity.name || name === offset.name) {
+							if (!timeChanged) data.delete(name);
+						} else if (data.get(name) === value) {
+							data.delete(name);
+						}
 					}
 				});
 				editForm.addEventListener('htmx:afterRequest', function(evt) {
@@ -308,30 +277,9 @@ templ editScript() {
 	</script>
 }
 
-func safeString(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-func formatTimeSpentMinutes(seconds *int) string {
-	if seconds == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *seconds/60)
-}
-
-func formatQuantity(q *int) string {
-	if q == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *q)
-}
-
 func truncateURL(url string, maxLen int) string {
 	if len(url) <= maxLen {
 		return url
 	}
-	return url[:maxLen-3] + "..."
+	return textutil.Prefix(url,maxLen-3) + "..."
 }

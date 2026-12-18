@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/drywaters/learnd/internal/testdb"
-	"github.com/pressly/goose/v3/lock"
 )
 
 func TestSIGTERMDuringMigrationExitsNonzero(t *testing.T) {
@@ -29,19 +28,7 @@ func TestSIGTERMDuringMigrationExitsNonzero(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	holder, err := pool.Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer holder.Release()
-	if _, err := holder.Exec(ctx, "SELECT pg_advisory_lock($1)", lock.DefaultLockID); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, _ = holder.Exec(cleanupCtx, "SELECT pg_advisory_unlock($1)", lock.DefaultLockID)
-	}()
+	holdMigrationLock(t, pool)
 	cfg := pool.Config()
 	command := exec.CommandContext(ctx, binary) // #nosec G204 -- binary was built immediately above from this repository into t.TempDir.
 	// Only synthetic app credentials and the disposable database are passed to
@@ -87,7 +74,7 @@ func TestSIGTERMDuringMigrationExitsNonzero(t *testing.T) {
 	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	err = command.Wait()
+	err := command.Wait()
 	waited = true
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {

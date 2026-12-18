@@ -11,17 +11,6 @@ import (
 	"github.com/drywaters/learnd/internal/ui/partials"
 )
 
-var sourceTypeOptions = []struct {
-	value model.SourceType
-	label string
-}{
-	{model.SourceTypeYouTube, "YouTube"},
-	{model.SourceTypePodcast, "Podcast"},
-	{model.SourceTypeArticle, "Article"},
-	{model.SourceTypeDoc, "Documentation"},
-	{model.SourceTypeOther, "Other"},
-}
-
 // failedStatusValue is the hidden status field's value, which keeps the failed
 // filter when the search box or selects change.
 func failedStatusValue(filter ui.DashboardFilter) string {
@@ -85,18 +74,7 @@ templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter u
 								<label for="tag" class="block text-sm font-medium mb-2" style="color: var(--color-ink-light);">
 									Tag
 								</label>
-								<input
-									type="text"
-									id="tag"
-									name="tag"
-									class="input-field w-full"
-									placeholder="ai"
-									pattern="[a-z0-9\-]*"
-									title="Lowercase letters, numbers, and hyphens only"
-									autocomplete="off"
-									list={ tagSuggestionsID }
-								/>
-								@tagSuggestions(tags)
+								@tagInput(nil, tags, false)
 							</div>
 						</div>
 
@@ -107,32 +85,7 @@ templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter u
 
 						<!-- Optional Fields Row -->
 						<div class="flex flex-col sm:flex-row gap-4 mb-6">
-							<div class="sm:w-32">
-								<label for="time_spent" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-									Time (min)
-								</label>
-								<input
-									type="number"
-									id="time_spent"
-									name="time_spent"
-									class="input-field w-full text-sm"
-									placeholder="30"
-									min="1"
-								/>
-							</div>
-							<div class="sm:w-32">
-								<label for="quantity" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-									Quantity
-								</label>
-								<input
-									type="number"
-									id="quantity"
-									name="quantity"
-									class="input-field w-full text-sm"
-									placeholder="e.g. pages"
-									min="1"
-								/>
-							</div>
+							@timeAndQuantity(nil, nil)
 							<div class="flex-grow">
 								<label for="notes" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
 									Notes
@@ -266,9 +219,7 @@ templ dashboardFilters(filter ui.DashboardFilter) {
 				hx-trigger="change"
 			>
 				<option value="">All types</option>
-				for _, option := range sourceTypeOptions {
-					<option value={ string(option.value) } selected?={ string(option.value) == filter.SourceType }>{ option.label }</option>
-				}
+				@sourceOptions(model.SourceType(filter.SourceType))
 			</select>
 		</div>
 		<noscript>
@@ -304,7 +255,7 @@ templ dashboardFiltersHistoryScript() {
 }
 
 templ CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, totalEntries int) {
-	<div id="dashboard-entries-region">
+	<div id="dashboard-entries-region" hx-get="" hx-trigger="refreshEntries from:body" hx-swap="outerHTML show:none" hx-sync="#dashboard-filters:drop" hx-disinherit="hx-sync">
 		<div class="flex items-center justify-between mb-4 gap-4">
 			<h2 class="font-display text-lg font-medium" style="color: var(--color-ink);">
 				if filter.Active() {
@@ -318,10 +269,8 @@ templ CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView
 
 		<div class="card overflow-hidden">
 			<div id="entry-list" class="divide-y" style="border-color: var(--color-warm-gray);">
-				if len(entries) > 0 {
-					for _, entry := range entries {
-						@partials.EntryRow(entry)
-					}
+				for _, entry := range entries {
+					@partials.EntryRow(entry)
 				}
 			</div>
 			if filter.Active() && len(entries) == 0 {
@@ -342,40 +291,30 @@ templ CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView
 
 templ paginationControls(pagination ui.PaginationView) {
 	<div class="flex items-center gap-3 text-xs" style="color: var(--color-ink-lighter);">
-		if pagination.HasPrevious {
-			<a
-				href={ templ.SafeURL(pagination.PreviousURL) }
-				hx-get={ pagination.PreviousURL }
-				hx-target="#dashboard-entries-region"
-				hx-select="#dashboard-entries-region"
-				hx-swap="outerHTML show:none"
-				hx-push-url="true"
-				class="text-xs hover:underline"
-				style="color: var(--color-accent);"
-			>
-				Previous
-			</a>
-		} else {
-			<span class="text-xs opacity-50">Previous</span>
-		}
+		@paginationLink("Previous", pagination.PreviousURL, pagination.HasPrevious)
 		<span>Page { fmt.Sprintf("%d", pagination.CurrentPage) } of { fmt.Sprintf("%d", pagination.TotalPages) }</span>
-		if pagination.HasNext {
-			<a
-				href={ templ.SafeURL(pagination.NextURL) }
-				hx-get={ pagination.NextURL }
-				hx-target="#dashboard-entries-region"
-				hx-select="#dashboard-entries-region"
-				hx-swap="outerHTML show:none"
-				hx-push-url="true"
-				class="text-xs hover:underline"
-				style="color: var(--color-accent);"
-			>
-				Next
-			</a>
-		} else {
-			<span class="text-xs opacity-50">Next</span>
-		}
+		@paginationLink("Next", pagination.NextURL, pagination.HasNext)
 	</div>
+}
+
+templ paginationLink(label, target string, enabled bool) {
+	if enabled {
+		<a
+			href={ templ.SafeURL(target) }
+			hx-get={ target }
+			hx-sync="#dashboard-filters:replace"
+			hx-target="#dashboard-entries-region"
+			hx-select="#dashboard-entries-region"
+			hx-swap="outerHTML show:none"
+			hx-push-url="true"
+			class="text-xs hover:underline"
+			style="color: var(--color-accent);"
+		>
+			{ label }
+		</a>
+	} else {
+		<span class="text-xs opacity-50">{ label }</span>
+	}
 }
 
 templ keyboardSubmitScript() {

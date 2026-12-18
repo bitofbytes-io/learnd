@@ -2,7 +2,7 @@ package urlutil
 
 import "testing"
 
-func TestNormalizeURL(t *testing.T) {
+func TestSourceURLs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -48,16 +48,15 @@ func TestNormalizeURL(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := NormalizeURL(tt.raw)
+			_, got, err := SourceURLs(tt.raw)
 			if err != nil {
-				t.Fatalf("NormalizeURL returned error: %v", err)
+				t.Fatalf("SourceURLs returned error: %v", err)
 			}
 			if got != tt.want {
-				t.Fatalf("NormalizeURL = %q, want %q", got, tt.want)
+				t.Fatalf("SourceURLs = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -75,11 +74,12 @@ func TestValidateSourceURLRejectsUnsafeURLs(t *testing.T) {
 		{name: "userinfo", raw: "https://user:pass@example.com/path"}, // #nosec G101 -- synthetic URL credential rejection fixture.
 		{name: "localhost", raw: "http://localhost:8080/path"},
 		{name: "private ip", raw: "http://192.168.1.10/path"},
+		{name: "zoned ipv6", raw: "https://[2001:4860:4860::8888%25eth0]/"},
+		{name: "zoned ipv6 with port", raw: "https://[fe80::1%25en0]:9443/"},
 		{name: "reserved ip", raw: "http://203.0.113.10/path"},
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -87,19 +87,5 @@ func TestValidateSourceURLRejectsUnsafeURLs(t *testing.T) {
 				t.Fatalf("ValidateSourceURL(%q) = %q, want error", tt.raw, got)
 			}
 		})
-	}
-}
-
-func TestSafeLinkURL(t *testing.T) {
-	t.Parallel()
-
-	if href, ok := SafeLinkURL("https://Example.com/path"); !ok || href != "https://example.com/path" {
-		t.Fatalf("SafeLinkURL valid = %q/%t", href, ok)
-	}
-	if href, ok := SafeLinkURL("https://[2001:4860:4860::8888]/path"); !ok || href != "https://[2001:4860:4860::8888]/path" {
-		t.Fatalf("SafeLinkURL ipv6 = %q/%t", href, ok)
-	}
-	if href, ok := SafeLinkURL("javascript:alert(1)"); ok || href != "" {
-		t.Fatalf("SafeLinkURL invalid = %q/%t", href, ok)
 	}
 }
