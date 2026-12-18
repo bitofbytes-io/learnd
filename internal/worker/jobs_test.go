@@ -90,6 +90,33 @@ func TestConcurrentWorkersCallProviderOncePerEntry(t *testing.T) {
 	}
 }
 
+func TestSummaryCacheHitSkipsProvider(t *testing.T) {
+	pool := testdb.New(t)
+	repo := repository.NewEntryRepository(pool)
+	id := createWorkerEntry(t, pool, true)
+	const canonical = "https://example.test/canonical"
+	if _, err := pool.Exec(t.Context(), "UPDATE entries SET canonical_url = $1 WHERE id = $2", canonical, id); err != nil {
+		t.Fatal(err)
+	}
+	seedSummaryCache(t, pool, &model.SummaryCache{
+		URLHash: repository.SummaryURLHash(canonical), CanonicalURL: canonical,
+		SummaryText: "from cache", Provider: "fake", Model: "cached-model", Version: "1",
+	})
+	provider := fakeSummarizer{call: func(context.Context, summarizer.Input) (*summarizer.Result, error) {
+		t.Fatal("cache hit called the provider")
+		return nil, nil
+	}}
+	New(repo, repository.NewSummaryCacheRepository(pool), nil, provider, Config{}).process(t.Context(), repository.SummaryJob)
+	entry, err := repo.GetByID(t.Context(), id)
+	if err != nil || entry == nil {
+		t.Fatalf("load entry: %v", err)
+	}
+	if entry.SummaryStatus != model.StatusOK || entry.SummaryText == nil || *entry.SummaryText != "from cache" ||
+		entry.SummaryModel == nil || *entry.SummaryModel != "cached-model" {
+		t.Fatalf("cached summary was not saved: %+v", entry)
+	}
+}
+
 func TestRefreshDuringProviderCallDiscardsOldResult(t *testing.T) {
 	pool := testdb.New(t)
 	repo := repository.NewEntryRepository(pool)

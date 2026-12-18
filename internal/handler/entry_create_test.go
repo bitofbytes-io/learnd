@@ -45,7 +45,11 @@ func TestCreateStoresValidatedSourceURL(t *testing.T) {
 	mock := &mockEntryRepo{entry: createTestEntry(uuid.New())}
 	form := url.Values{"url": {"https://Example.com/path/?utm_source=x#section"}}
 	req := entryFormRequest(http.MethodPost, "/api/entries", form)
-	serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	req.Header.Set("HX-Current-URL", "https://learnd.test/?page=2")
+	rec := serveEntry(t, setupTestHandler(mock, false), req, http.StatusOK)
+	if got := rec.Header().Get("HX-Redirect"); got != "/" {
+		t.Errorf("HX-Redirect = %q, want /", got)
+	}
 
 	gotInput := mock.createInput
 	if gotInput == nil {

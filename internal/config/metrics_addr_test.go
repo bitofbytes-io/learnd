@@ -14,7 +14,8 @@ func TestMetricsAddrValidation(t *testing.T) {
 		addr, want string
 		invalid    bool
 	}{
-		{"", ":9464", false}, {" off ", "off", false}, {"OFF", "off", false}, {" OfF ", "off", false},
+		{"", ":9464", false}, {"off", "off", false}, {" off ", "off", false}, {"OFF", "off", false}, {" OfF ", "off", false},
+		{"127.0.0.1:9500", "127.0.0.1:9500", false},
 		{":0", ":0", false}, {":65535", ":65535", false}, {" 127.0.0.1:9464 ", "127.0.0.1:9464", false},
 		{"[::1]:9464", "[::1]:9464", false}, {"unresolved.invalid:9464", "unresolved.invalid:9464", false},
 		// The host is left to net.Listen at startup, not rejected at config load.

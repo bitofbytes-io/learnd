@@ -119,7 +119,7 @@ func TestDeleteRerendersRemainingDuplicates(t *testing.T) {
 	}
 }
 
-func TestDeleteFromEditPageRedirects(t *testing.T) {
+func TestDeleteRedirectsToCurrentDashboardPage(t *testing.T) {
 	entry := createTestEntry(uuid.New())
 	mock := &mockEntryRepo{entry: entry}
 	req := httptest.NewRequest(http.MethodDelete, "/api/entries/"+entry.ID.String(), nil)

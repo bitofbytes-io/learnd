@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"fmt"
 	"net/url"
 	"slices"
 	"testing"
@@ -11,36 +10,18 @@ import (
 	"github.com/drywaters/learnd/internal/ui/partials"
 )
 
-func TestReportTypeDisplay(t *testing.T) {
-	tests := []struct {
-		name      string
-		rawType   string
-		wantLabel string
-		wantBadge string
-	}{
-		{name: "known type", rawType: "podcast", wantLabel: "podcast", wantBadge: "podcast"},
-		{name: "blank type", rawType: "", wantLabel: "No Type", wantBadge: "other"},
-		{name: "whitespace type", rawType: "   ", wantLabel: "No Type", wantBadge: "other"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotLabel, gotBadge := reportTypeDisplay(tt.rawType)
-			if gotLabel != tt.wantLabel || gotBadge != tt.wantBadge {
-				t.Fatalf("reportTypeDisplay(%q) = (%q, %q), want (%q, %q)", tt.rawType, gotLabel, gotBadge, tt.wantLabel, tt.wantBadge)
-			}
-		})
-	}
-}
-
 func TestBuildTypeReport(t *testing.T) {
 	got := buildTypeReport([]repository.TypeAggregation{
 		{Type: "youtube", Count: 2, TimeSeconds: 120},
 		{Type: "", Count: 3, TimeSeconds: 61},
+		{Type: "   ", Count: 1},
+		{Type: " podcast ", Count: 4},
 	})
 	want := []partials.TypeReport{
 		{Type: "youtube", BadgeType: "youtube", Count: 2, Time: 2},
 		{Type: "No Type", BadgeType: "other", Count: 3, Time: 2},
+		{Type: "No Type", BadgeType: "other", Count: 1},
+		{Type: "podcast", BadgeType: "podcast", Count: 4},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("buildTypeReport() = %+v, want %+v", got, want)
@@ -89,7 +70,7 @@ func TestBuildWeekReportFillsEmptyWeeks(t *testing.T) {
 		{Label: "Sep 28"},
 		{Label: "Oct 5", Count: 1, Time: 60},
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("buildWeekReport() = %+v, want %+v", got, want)
 	}
 

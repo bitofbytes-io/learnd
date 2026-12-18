@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +165,7 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 	// The range starts on a Wednesday, so the first week only counts Mar 4-8;
 	// the untimed week of Mar 23 gets no bar.
 	want := []string{"Week of Mar 2: 20 min, 1 entry", "Week of Mar 9: 1 hr, 1 entry"}
-	if got := reportWeekTitles(body); fmt.Sprint(got) != fmt.Sprint(want) {
+	if got := reportWeekTitles(body); !slices.Equal(got, want) {
 		t.Fatalf("week bars = %q, want %q", got, want)
 	}
 	for _, label := range []string{">Mar 2<", ">Mar 9<", ">Mar 16<", ">Mar 23<"} {
@@ -176,14 +178,23 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 	}
 }
 
-func TestGetReportShowsNoChartWithoutTrackedTime(t *testing.T) {
+func TestTakeoutRuntimeIsNotTrackedTime(t *testing.T) {
 	h, pool := newReportTestHandler(t)
-	seedReportEntries(t, pool, reportSeed{createdAt: midday("2026-03-10"), url: "https://example.test/untimed"})
-
-	body := serveReport(h.GetReport, "/api/reports?start=2026-03-09&end=2026-03-15").Body.String()
-
-	if strings.Contains(body, "<svg") || !strings.Contains(body, "No time tracked in this range.") {
-		t.Fatalf("GetReport() body without tracked time: %s", body)
+	// An explicit re-fetch can populate runtime without telling us how long the user watched.
+	if _, err := pool.Exec(t.Context(), `
+        INSERT INTO entries (source_url, normalized_url, source_type, occurred_at, youtube_takeout_at, runtime_seconds)
+        VALUES ($1, $1, 'youtube', $2, $2, 600)`, "https://www.youtube.com/watch?v=TestVideo_1", midday("2026-03-10")); err != nil {
+		t.Fatal(err)
+	}
+	const query = "?start=2026-03-09&end=2026-03-15"
+	body := serveReport(h.GetReport, "/api/reports"+query).Body.String()
+	if reportStat(t, body, "Total Entries") != "1" || reportStat(t, body, "Time Tracked") != "0 min" ||
+		strings.Contains(body, ">10 min<") || strings.Contains(body, "<svg") || !strings.Contains(body, "No time tracked in this range.") {
+		t.Fatalf("unexpected report for an untimed import: %s", body)
+	}
+	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
+	if len(records) != 2 || records[1][5] != "" {
+		t.Fatalf("expected one import with blank time spent, got %q", records)
 	}
 }
 
@@ -268,7 +279,7 @@ func TestExportCSVWritesEntriesInRange(t *testing.T) {
 		{"2026-03-11", "https://example.test/backdate", "", "other", "", "", "", "", "", "2026-03-11T10:03:05.123456-04:00", "2026-04-01T12:00:00-04:00"},
 		{"2026-03-10", "https://example.test/older", "'=HYPERLINK(\"x\")", "article", "go", "2", "", "'+1 note", "", "", "2026-03-10T12:00:00-04:00"},
 	}
-	if fmt.Sprint(records) != fmt.Sprint(want) {
+	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
 	}
 }
@@ -383,7 +394,7 @@ func TestReportsUseConfiguredTimeZoneDays(t *testing.T) {
 		{"2026-03-11", "https://example.test/last-moment", "", "article", "", "", "", "", "", "", "2026-03-11T23:59:59.5-04:00"},
 		{"2026-03-10", "https://example.test/first-day", "", "article", "", "", "", "", "", "", "2026-03-10T00:30:00-04:00"},
 	}
-	if fmt.Sprint(records) != fmt.Sprint(want) {
+	if !reflect.DeepEqual(records, want) {
 		t.Fatalf("CSV = %q\nwant %q", records, want)
 	}
 }
