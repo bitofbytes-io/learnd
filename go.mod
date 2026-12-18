@@ -11,7 +11,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	golang.org/x/net v0.65.0
-	google.golang.org/genai v1.82.0
+	google.golang.org/genai v1.84.0
 )
 
 require (
