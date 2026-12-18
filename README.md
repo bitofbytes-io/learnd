@@ -60,6 +60,8 @@ Secrets support corresponding `*_FILE` variables. The application also checks de
 
 Use **Watched/listened at** on Capture or Edit to log when you actually consumed something. The timestamp is optional and separate from when Learnd saved the entry. The dashboard, reports and CSV date filters use the activity time when present and otherwise fall back to the saved date. CSV exports include the explicit activity timestamp (when provided) and the creation timestamp.
 
+With YouTube enrichment enabled, direct YouTube video links use the Data API. A link to another website that contains a YouTube URL in its query is still a link to that website. The web enricher fetches the submitted public page, including its query string, without the YouTube API key.
+
 To bring in YouTube history, select **Import YouTube watch history** on Capture:
 
 1. Unzip your Google Takeout export and select its English-language `watch-history.html` (up to 32 MiB and 50,000 rows).

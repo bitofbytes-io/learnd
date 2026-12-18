@@ -96,6 +96,11 @@ func parsePublicHTTPURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("URL host is not allowed")
 	}
 	ip := net.ParseIP(host)
+	// A bracketed literal must be an address we can validate and serialize.
+	// Zone identifiers are machine-local and do not belong in public URLs.
+	if strings.HasPrefix(parsed.Host, "[") && ip == nil {
+		return nil, fmt.Errorf("URL must include a valid IP address without a zone")
+	}
 	if ip != nil && netguard.IsUnsafeIP(ip) {
 		return nil, fmt.Errorf("URL host is not allowed")
 	}

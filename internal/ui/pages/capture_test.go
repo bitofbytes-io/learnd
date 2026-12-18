@@ -153,7 +153,7 @@ func TestCapturePage(t *testing.T) {
 			totalEntries: 25,
 			want: []string{
 				`href="/?page=1" hx-get="/?page=1"`,
-				`href="/?page=3" hx-get="/?page=3"`,
+				`href="/?page=3" hx-get="/?page=3" hx-sync="#dashboard-filters:replace"`,
 				`hx-target="#dashboard-entries-region"`,
 				"Page 2 of 3",
 			},

@@ -74,6 +74,8 @@ func TestValidateSourceURLRejectsUnsafeURLs(t *testing.T) {
 		{name: "userinfo", raw: "https://user:pass@example.com/path"}, // #nosec G101 -- synthetic URL credential rejection fixture.
 		{name: "localhost", raw: "http://localhost:8080/path"},
 		{name: "private ip", raw: "http://192.168.1.10/path"},
+		{name: "zoned ipv6", raw: "https://[2001:4860:4860::8888%25eth0]/"},
+		{name: "zoned ipv6 with port", raw: "https://[fe80::1%25en0]:9443/"},
 		{name: "reserved ip", raw: "http://203.0.113.10/path"},
 	}
 

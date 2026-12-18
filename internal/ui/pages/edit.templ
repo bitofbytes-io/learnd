@@ -145,6 +145,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										rows="4"
 										placeholder="AI-generated or custom summary..."
 									>{ ui.StringValue(entry.SummaryText) }</textarea>
+									<div id="summary-error" role="alert"></div>
 								</div>
 							</div>
 						</div>
@@ -190,7 +191,8 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 										type="button"
 										hx-post={ fmt.Sprintf("/api/entries/%s/refresh-summary", entry.ID) }
 										hx-params="none"
-										hx-swap="none"
+										hx-target="#summary-error"
+										hx-swap="innerHTML"
 										class="btn-secondary flex-1 sm:flex-initial flex items-center justify-center gap-1.5"
 										title="Regenerate AI summary"
 									>

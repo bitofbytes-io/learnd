@@ -302,6 +302,7 @@ templ paginationLink(label, target string, enabled bool) {
 		<a
 			href={ templ.SafeURL(target) }
 			hx-get={ target }
+			hx-sync="#dashboard-filters:replace"
 			hx-target="#dashboard-entries-region"
 			hx-select="#dashboard-entries-region"
 			hx-swap="outerHTML show:none"

@@ -51,19 +51,19 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if err := r.ParseForm(); err != nil {
-		h.htmxError(w, "Invalid form data")
+		formError(w, "Invalid form data")
 		return
 	}
 
 	sourceURL, normalizedURL, err := urlutil.SourceURLs(r.FormValue("url"))
 	if err != nil {
-		h.htmxError(w, err.Error())
+		formError(w, err.Error())
 		return
 	}
 
 	fields, err := parseEntryFields(r.Form, h.loc)
 	if err != nil {
-		h.htmxError(w, err.Error())
+		formError(w, err.Error())
 		return
 	}
 
@@ -72,7 +72,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !allowDuplicate {
 		existing, err := h.entryRepo.GetLatestByNormalizedURL(ctx, normalizedURL)
 		if err != nil {
-			h.htmxError(w, "Failed to check duplicates")
+			formError(w, "Failed to check duplicates")
 			return
 		}
 		if existing != nil {
@@ -94,7 +94,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, err := h.entryRepo.Create(ctx, input)
 	if err != nil {
-		h.htmxError(w, "Failed to create entry")
+		formError(w, "Failed to create entry")
 		return
 	}
 
@@ -175,7 +175,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	input, err := parseEntryFields(r.Form, h.loc)
 	if err != nil {
-		h.htmxError(w, err.Error())
+		formError(w, err.Error())
 		return
 	}
 
@@ -249,9 +249,8 @@ func (h *EntryHandler) RefreshEnrichment(w http.ResponseWriter, r *http.Request)
 	h.renderRowUpdate(w, r, entry)
 }
 
-// RefreshSummary resets summary status to pending. Its only caller, the edit
-// page, discards the response body (hx-swap="none"), so only the toast
-// trigger is sent.
+// RefreshSummary targets only the editor's summary error. An empty success
+// response clears a prior error without losing unsaved edits or form errors.
 func (h *EntryHandler) RefreshSummary(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -261,12 +260,12 @@ func (h *EntryHandler) RefreshSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !h.summaryEnabled {
-		h.htmxError(w, "Automatic summaries are disabled")
+		htmxError(w, "#summary-error", "Automatic summaries are disabled")
 		return
 	}
 	err := h.entryRepo.ResetSummary(ctx, id)
 	if errors.Is(err, repository.ErrEnrichmentRequired) || errors.Is(err, repository.ErrSummaryContentRequired) {
-		h.htmxError(w, err.Error())
+		htmxError(w, "#summary-error", err.Error())
 		return
 	}
 	if !entryResult(w, id, err, "reset summary") {

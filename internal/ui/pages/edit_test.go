@@ -82,6 +82,8 @@ func TestEditPage(t *testing.T) {
 				`id="title" name="title" value="Go Tips"`,
 				`id="description" name="description" value="A short intro"`,
 				`>Summary body</textarea>`,
+				`id="summary-error" role="alert"`,
+				`hx-target="#summary-error" hx-swap="innerHTML"`,
 				`<option value="podcast" selected>Podcast</option>`,
 				`<a href="/?page=2" hx-boost="false"`,
 				"Save Changes",

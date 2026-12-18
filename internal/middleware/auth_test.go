@@ -28,7 +28,10 @@ func TestAuth(t *testing.T) {
 			} // #nosec G124 -- request fixture.
 			rec := httptest.NewRecorder()
 			called := false
-			Auth("secret", true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })).ServeHTTP(rec, req)
+			Auth("secret", true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusNoContent)
+			})).ServeHTTP(rec, req)
 			if rec.Code != tt.status || called != (tt.status == http.StatusNoContent) {
 				t.Errorf("status=%d called=%t", rec.Code, called)
 			}
@@ -48,9 +51,13 @@ func TestSameOrigin(t *testing.T) {
 		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Header.Set("Origin", origin)
 		rec := httptest.NewRecorder()
-		SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Errorf("origin %s: status=%d, want %d", origin, rec.Code, want)
+		called := false
+		SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusNoContent)
+		})).ServeHTTP(rec, req)
+		if rec.Code != want || called != (want == http.StatusNoContent) {
+			t.Errorf("origin %s: status=%d, want %d, called=%t", origin, rec.Code, want, called)
 		}
 	}
 }

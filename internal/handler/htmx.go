@@ -58,8 +58,12 @@ func htmxCurrentPath(r *http.Request) string {
 	return path
 }
 
-func (h *EntryHandler) htmxError(w http.ResponseWriter, msg string) {
-	w.Header().Set("HX-Retarget", "#form-error")
+func formError(w http.ResponseWriter, msg string) {
+	htmxError(w, "#form-error", msg)
+}
+
+func htmxError(w http.ResponseWriter, target, msg string) {
+	w.Header().Set("HX-Retarget", target)
 	w.Header().Set("HX-Reswap", "innerHTML")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	if _, err := fmt.Fprintf(w, `<p class="text-sm" style="color: var(--color-error);">%s</p>`, html.EscapeString(msg)); err != nil {

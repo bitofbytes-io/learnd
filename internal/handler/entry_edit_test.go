@@ -57,7 +57,7 @@ func TestEditPage(t *testing.T) {
 	}
 }
 
-// The edit form uses hx-swap="none" for updates and summary refreshes.
+// Successful editor actions return a toast without re-rendering the row.
 func checkEditToast(t *testing.T, mock *mockEntryRepo, rec *httptest.ResponseRecorder, toast string) {
 	t.Helper()
 	if rec.Body.Len() != 0 || mock.duplicateCountCalls != 0 {
@@ -95,7 +95,7 @@ func TestRejectUnavailableSummaries(t *testing.T) {
 	for _, err := range []error{repository.ErrEnrichmentRequired, repository.ErrSummaryContentRequired} {
 		mock.getErr = err
 		rec := serveEntry(t, setupTestHandler(mock, true), req, http.StatusUnprocessableEntity)
-		if !strings.Contains(rec.Body.String(), err.Error()) {
+		if rec.Header().Get("HX-Retarget") != "#summary-error" || !strings.Contains(rec.Body.String(), err.Error()) {
 			t.Errorf("missing %q", err)
 		}
 	}
