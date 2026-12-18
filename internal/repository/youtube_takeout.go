@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/drywaters/learnd/internal/takeout"
+	"github.com/drywaters/learnd/internal/urlutil"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -67,7 +68,7 @@ func (r *EntryRepository) ImportYouTubeHistory(ctx context.Context, events []tak
 	var source string
 	var instant time.Time
 	_, err = pgx.ForEachRow(rows, []any{&source, &instant}, func() error {
-		if url, ok := takeout.CanonicalYouTubeURL(source); ok {
+		if url, ok := urlutil.CanonicalYouTubeURL(source); ok {
 			keys[watchEventKey{url, storedWatchTime(instant)}] = true
 		}
 		return nil

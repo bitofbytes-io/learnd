@@ -55,7 +55,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sourceURL, err := urlutil.ValidateSourceURL(r.FormValue("url"))
+	sourceURL, normalizedURL, err := urlutil.SourceURLs(r.FormValue("url"))
 	if err != nil {
 		h.htmxError(w, err.Error())
 		return
@@ -68,12 +68,6 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allowDuplicate := r.FormValue("allow_duplicate") == "1"
-
-	normalizedURL, err := urlutil.NormalizeURL(sourceURL)
-	if err != nil {
-		h.htmxError(w, "Invalid URL")
-		return
-	}
 
 	if !allowDuplicate {
 		existing, err := h.entryRepo.GetLatestByNormalizedURL(ctx, normalizedURL)

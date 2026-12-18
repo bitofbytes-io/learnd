@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/textutil"
 	"github.com/drywaters/learnd/internal/ui"
 	"github.com/drywaters/learnd/internal/ui/components"
 	"github.com/drywaters/learnd/internal/ui/layout"
@@ -25,7 +26,7 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 						<div class="flex flex-col gap-2 text-sm">
 							<div class="flex items-center">
 								<span class="font-medium w-20" style="color: var(--color-ink-light);">URL</span>
-								if entry.HasSourceHref {
+								if entry.SourceHref != "" {
 									<a
 										href={ templ.SafeURL(entry.SourceHref) }
 										target="_blank"
@@ -339,5 +340,5 @@ func truncateURL(url string, maxLen int) string {
 	if len(url) <= maxLen {
 		return url
 	}
-	return url[:maxLen-3] + "..."
+	return textutil.Prefix(url,maxLen-3) + "..."
 }

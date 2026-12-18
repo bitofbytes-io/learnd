@@ -10,25 +10,16 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestBuildEntryViewMarksSafeSourceLinks(t *testing.T) {
-	entry := createTestEntry(uuid.New())
-	entry.SourceURL = "https://Example.com/path"
-
-	view := buildEntryView(entry, false)
-
-	if !view.HasSourceHref || view.SourceHref != "https://example.com/path" {
-		t.Fatalf("SourceHref = %q/%t, want safe link", view.SourceHref, view.HasSourceHref)
-	}
-}
-
-func TestBuildEntryViewLeavesUnsafeLegacyURLAsText(t *testing.T) {
-	entry := createTestEntry(uuid.New())
-	entry.SourceURL = "javascript:alert(1)"
-
-	view := buildEntryView(entry, false)
-
-	if view.HasSourceHref || view.SourceHref != "" {
-		t.Fatalf("SourceHref = %q/%t, want no safe link", view.SourceHref, view.HasSourceHref)
+func TestEntrySourceLink(t *testing.T) {
+	h := &EntryHandler{}
+	for raw, want := range map[string]string{
+		"https://Example.com/path":            "https://example.com/path",
+		"https://[2001:4860:4860::8888]/path": "https://[2001:4860:4860::8888]/path",
+		"javascript:alert(1)":                 "",
+	} {
+		if view := h.entryView(&model.Entry{SourceURL: raw}); view.SourceHref != want {
+			t.Errorf("source link for %q = %q, want %q", raw, view.SourceHref, want)
+		}
 	}
 }
 

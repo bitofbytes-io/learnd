@@ -29,13 +29,13 @@ var trackingParams = map[string]struct{}{
 	"utm_social_type": {},
 }
 
-// NormalizeURL normalizes a URL for duplicate detection.
-func NormalizeURL(raw string) (string, error) {
+// SourceURLs validates a capture once and returns its display URL and duplicate key.
+func SourceURLs(raw string) (string, string, error) {
 	parsed, err := parsePublicHTTPURL(raw)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-
+	source := parsed.String()
 	parsed.Fragment = ""
 
 	if parsed.Path != "/" {
@@ -54,7 +54,7 @@ func NormalizeURL(raw string) (string, error) {
 	}
 	parsed.RawQuery = query.Encode()
 
-	return parsed.String(), nil
+	return source, parsed.String(), nil
 }
 
 // ValidateSourceURL validates and canonicalizes a user-submitted source URL before storage.
@@ -64,15 +64,6 @@ func ValidateSourceURL(raw string) (string, error) {
 		return "", err
 	}
 	return parsed.String(), nil
-}
-
-// SafeLinkURL returns a trusted link target for rendering legacy URLs.
-func SafeLinkURL(raw string) (string, bool) {
-	parsed, err := parsePublicHTTPURL(raw)
-	if err != nil {
-		return "", false
-	}
-	return parsed.String(), true
 }
 
 func parsePublicHTTPURL(raw string) (*url.URL, error) {

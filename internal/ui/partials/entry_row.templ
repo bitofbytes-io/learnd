@@ -68,7 +68,7 @@ templ EntryRow(entry ui.EntryView) {
 		<div class="flex-grow min-w-0">
 			<div class="flex items-center gap-2 mb-1">
 				@entryStatusIcons(entry)
-				if entry.HasSourceHref {
+				if entry.SourceHref != "" {
 					<a
 						href={ templ.SafeURL(entry.SourceHref) }
 						target="_blank"

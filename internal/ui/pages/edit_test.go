@@ -37,8 +37,8 @@ func TestEditPage(t *testing.T) {
 			SummaryText:      new("Summary body"),
 			SourceType:       model.SourceTypePodcast, EnrichmentStatus: model.StatusOK,
 		},
-		SourceHref:    "https://example.test/articles/go",
-		HasSourceHref: true, SummaryEnabled: true,
+		SourceHref:     "https://example.test/articles/go",
+		SummaryEnabled: true,
 	}
 	bare := ui.EntryView{Entry: model.Entry{
 		ID:         id,

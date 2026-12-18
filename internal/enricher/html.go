@@ -1,7 +1,6 @@
 package enricher
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -29,11 +28,7 @@ func fetchHTML(ctx context.Context, client *http.Client, sourceURL *url.URL, hea
 		return nil, nil, fmt.Errorf("HTTP error: %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read response: %w", err)
-	}
-	doc, err := html.Parse(bytes.NewReader(body))
+	doc, err := html.Parse(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to parse HTML: %w", err)
 	}

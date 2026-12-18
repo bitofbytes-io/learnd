@@ -15,20 +15,15 @@ import (
 	"github.com/google/uuid"
 )
 
-func buildEntryView(entry *model.Entry, summaryEnabled bool) ui.EntryView {
-	sourceHref, hasSourceHref := urlutil.SafeLinkURL(entry.SourceURL)
+func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
+	// Invalid legacy URLs are displayed as plain text.
+	href, _ := urlutil.ValidateSourceURL(entry.SourceURL)
 	return ui.EntryView{
 		Entry:          *entry,
-		SourceHref:     sourceHref,
-		HasSourceHref:  hasSourceHref,
-		SummaryEnabled: summaryEnabled,
+		SourceHref:     href,
+		SummaryEnabled: h.summaryEnabled,
+		Location:       h.loc,
 	}
-}
-
-func (h *EntryHandler) entryView(entry *model.Entry) ui.EntryView {
-	view := buildEntryView(entry, h.summaryEnabled)
-	view.Location = h.loc
-	return view
 }
 
 // duplicateKey is the URL that entries are grouped by when counting duplicates.

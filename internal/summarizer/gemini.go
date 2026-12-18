@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/textutil"
 	"google.golang.org/genai"
 )
 
@@ -118,7 +119,7 @@ func buildPrompt(input Input) string {
 		// Limit description to avoid token limits
 		desc := input.Description
 		if len(desc) > 1000 {
-			desc = desc[:1000] + "..."
+			desc = textutil.Prefix(desc, 1000) + "..."
 		}
 		sb.WriteString("Description: ")
 		sb.WriteString(desc)

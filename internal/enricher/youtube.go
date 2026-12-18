@@ -7,14 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/textutil"
+	"github.com/drywaters/learnd/internal/urlutil"
 )
-
-var youtubePattern = regexp.MustCompile(`(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/embed/)([a-zA-Z0-9_-]{11})`)
 
 const youtubeVideosEndpoint = "https://www.googleapis.com/youtube/v3/videos"
 
@@ -45,11 +44,11 @@ func NewYouTubeEnricher(apiKey string) *YouTubeEnricher {
 }
 
 func (e *YouTubeEnricher) CanHandle(rawURL string) bool {
-	return extractVideoID(rawURL) != ""
+	return urlutil.YouTubeVideoID(rawURL) != ""
 }
 
 func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, error) {
-	videoID := extractVideoID(rawURL)
+	videoID := urlutil.YouTubeVideoID(rawURL)
 	if videoID == "" {
 		return nil, fmt.Errorf("could not extract video ID from URL")
 	}
@@ -104,7 +103,7 @@ func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 	}
 
 	return &Result{
-		CanonicalURL:   fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID),
+		CanonicalURL:   urlutil.YouTubeWatchURL(videoID),
 		Domain:         "youtube.com",
 		SourceType:     model.SourceTypeYouTube,
 		Title:          snippet.Title,
@@ -119,23 +118,15 @@ func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 	}, nil
 }
 
-// extractVideoID extracts the video ID from various YouTube URL formats
-func extractVideoID(rawURL string) string {
-	if matches := youtubePattern.FindStringSubmatch(rawURL); len(matches) > 1 {
-		return matches[1]
-	}
-	return ""
-}
-
 // truncateDescription limits description length for storage
 func truncateDescription(desc string) string {
-	// Take first 500 characters
+	// Limit the stored prefix to 500 bytes.
 	if len(desc) > 500 {
 		// Try to break at a sentence boundary
 		if idx := strings.LastIndex(desc[:500], ". "); idx > 200 {
 			return desc[:idx+1]
 		}
-		return desc[:500] + "..."
+		return textutil.Prefix(desc, 500) + "..."
 	}
 	return desc
 }

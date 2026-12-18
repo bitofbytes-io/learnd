@@ -16,6 +16,9 @@ func TestWebSourceType(t *testing.T) {
 		want               model.SourceType
 		wantReadTime       bool
 	}{
+		{"www.youtube.com", "/watch", "", model.SourceTypeYouTube, false},
+		{"notyoutube.com", "/watch", "", model.SourceTypeOther, true},
+		{"podcasts.apple.com.example.org", "/", "", model.SourceTypeOther, true},
 		{"open.spotify.com", "/episode/123", "article", model.SourceTypePodcast, false},
 		{"open.spotify.com", "/track/123", "music.song", model.SourceTypeOther, true},
 		{"example.org", "/post", "article", model.SourceTypeArticle, true},
