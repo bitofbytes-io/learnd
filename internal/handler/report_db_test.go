@@ -198,6 +198,29 @@ func TestTakeoutRuntimeIsNotTrackedTime(t *testing.T) {
 	}
 }
 
+func TestTrackedSecondsUsesPositiveTimesAndWideTotals(t *testing.T) {
+	h, pool := newReportTestHandler(t)
+	date := midday("2026-03-10")
+	seedReportEntries(t, pool,
+		reportSeed{createdAt: date, url: "https://example.test/fallback", timeSpent: new(0), runtimeSeconds: new(120)},
+		reportSeed{createdAt: date, url: "https://example.test/a", timeSpent: new(1200000000)},
+		reportSeed{createdAt: date, url: "https://example.test/b", timeSpent: new(1200000000)},
+	)
+	const query = "?start=2026-03-10&end=2026-03-10"
+	body := serveReport(h.GetReport, "/api/reports"+query).Body.String()
+	if got := reportStat(t, body, "Time Tracked"); got != "666666 hr 42 min" {
+		t.Errorf("total = %s", got)
+	}
+	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
+	times := map[string]int{}
+	for _, row := range records[1:] {
+		times[row[5]]++
+	}
+	if times["2"] != 1 || times["20000000"] != 2 {
+		t.Errorf("exported minutes: %v", times)
+	}
+}
+
 func TestGetReportCountsDaysLearnedThisMonth(t *testing.T) {
 	h, pool := newReportTestHandler(t)
 	local := func(month time.Month, day, hour, min, sec int) time.Time {
@@ -225,7 +248,7 @@ func TestGetReportCountsDaysLearnedThisMonth(t *testing.T) {
 
 func TestReportEndpointsRejectInvalidDates(t *testing.T) {
 	h := NewReportHandler(nil, time.UTC)
-	for _, target := range []string{"?start=2026-13-01", "?end=yesterday", "?start=03/10/2026&end=2026-03-11"} {
+	for _, target := range []string{"?start=2026-13-01", "?end=yesterday", "?start=2026-03-02&end=2026-03-01", "?start=03/10/2026&end=2026-03-11"} {
 		for name, fn := range map[string]http.HandlerFunc{"GetReport": h.GetReport, "ExportCSV": h.ExportCSV} {
 			rec := serveReport(fn, "/api/reports"+target)
 			if rec.Code != http.StatusBadRequest {

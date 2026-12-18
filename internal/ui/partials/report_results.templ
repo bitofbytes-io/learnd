@@ -103,12 +103,15 @@ func tagBarStyle(minutes, peak int) string {
 	return fmt.Sprintf("width: %.1f%%; background: var(--color-accent);", max(float64(minutes*100)/float64(peak), 1))
 }
 
-func weekBarTitle(week WeekReport) string {
-	entries := "entries"
-	if week.Count == 1 {
-		entries = "entry"
+func entryNoun(count int) string {
+	if count == 1 {
+		return "entry"
 	}
-	return fmt.Sprintf("Week of %s: %s, %d %s", week.Label, formatDuration(week.Time), week.Count, entries)
+	return "entries"
+}
+
+func weekBarTitle(week WeekReport) string {
+	return fmt.Sprintf("Week of %s: %s, %d %s", week.Label, formatDuration(week.Time), week.Count, entryNoun(week.Count))
 }
 
 templ weeklyChart(data ReportData) {
@@ -192,7 +195,7 @@ templ reportColumns(count, minutes int) {
 		}
 		<div class="text-right w-24">
 			<span class="font-medium" style="color: var(--color-ink);">{ fmt.Sprintf("%d", count) }</span>
-			<span style="color: var(--color-ink-lighter);"> entries</span>
+			<span style="color: var(--color-ink-lighter);">{ " " + entryNoun(count) }</span>
 		</div>
 	</div>
 }

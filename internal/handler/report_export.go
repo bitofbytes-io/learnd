@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/drywaters/learnd/internal/model"
+	"github.com/drywaters/learnd/internal/repository"
 )
 
 const (
@@ -22,7 +23,7 @@ const (
 // ExportCSV exports entries as CSV
 func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	now := time.Now().In(h.loc)
+	now := h.now().In(h.loc)
 
 	rng, err := parseReportRange(r.URL.Query(), now)
 	if err != nil {
@@ -61,7 +62,6 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=learnd-export-%s.csv", now.Format(reportDateLayout)))
 
 	writer := csv.NewWriter(w)
-	defer writer.Flush()
 
 	// Write CSV header
 	if err := writer.Write([]string{
@@ -74,52 +74,7 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	for {
 		// Process current page
 		for _, entry := range entries {
-			title := ""
-			if entry.Title != nil {
-				title = *entry.Title
-			}
-
-			tags := ""
-			if entry.Tag != nil {
-				tags = *entry.Tag
-			}
-
-			timeSpent := ""
-			if trackedSeconds := reportTrackedSeconds(entry); trackedSeconds > 0 {
-				timeSpent = fmt.Sprintf("%d", minutesFromSeconds(trackedSeconds))
-			}
-
-			quantity := ""
-			if entry.Quantity != nil {
-				quantity = fmt.Sprintf("%d", *entry.Quantity)
-			}
-
-			notes := ""
-			if entry.Notes != nil {
-				notes = *entry.Notes
-			}
-
-			summary := ""
-			if entry.SummaryText != nil {
-				summary = *entry.SummaryText
-			}
-
-			watchedAt := ""
-			if entry.OccurredAt != nil {
-				watchedAt = entry.OccurredAt.In(h.loc).Format(time.RFC3339Nano)
-			}
-			if err := writer.Write([]string{
-				sanitizeCSVField(entry.ActivityTime().In(h.loc).Format(reportDateLayout)),
-				sanitizeCSVField(entry.SourceURL),
-				sanitizeCSVField(title),
-				sanitizeCSVField(string(entry.SourceType)),
-				sanitizeCSVField(tags),
-				sanitizeCSVField(timeSpent),
-				sanitizeCSVField(quantity),
-				sanitizeCSVField(notes),
-				sanitizeCSVField(summary),
-				watchedAt, entry.CreatedAt.In(h.loc).Format(time.RFC3339Nano),
-			}); err != nil {
+			if err := writer.Write(csvRecord(entry, h.loc)); err != nil {
 				slog.Warn("csv export stopped", "handler", "ExportCSV", "error", err)
 				return
 			}
@@ -147,21 +102,26 @@ func (h *ReportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func reportTrackedSeconds(entry model.Entry) int {
-	if entry.TimeSpentSeconds != nil && *entry.TimeSpentSeconds > 0 {
-		return *entry.TimeSpentSeconds
+func csvRecord(entry repository.ExportEntry, loc *time.Location) []string {
+	timeSpent := ""
+	if entry.TrackedSeconds > 0 {
+		timeSpent = strconv.Itoa(minutesFromSeconds(entry.TrackedSeconds))
 	}
-	if entry.YouTubeTakeoutAt == nil && entry.RuntimeSeconds != nil && *entry.RuntimeSeconds > 0 {
-		return *entry.RuntimeSeconds
+	watchedAt := ""
+	if entry.OccurredAt != nil {
+		watchedAt = entry.OccurredAt.In(loc).Format(time.RFC3339Nano)
 	}
-	return 0
+	record := []string{
+		entry.ActivityAt.In(loc).Format(reportDateLayout), entry.SourceURL, entry.Title, entry.SourceType, entry.Tag,
+		timeSpent, entry.Quantity, entry.Notes, entry.Summary, watchedAt, entry.CreatedAt.In(loc).Format(time.RFC3339Nano),
+	}
+	for i, value := range record {
+		record[i] = sanitizeCSVField(value)
+	}
+	return record
 }
 
 func sanitizeCSVField(value string) string {
-	if value == "" {
-		return value
-	}
-
 	trimmed := strings.TrimLeft(value, " \t\r\n")
 	if trimmed == "" {
 		return value

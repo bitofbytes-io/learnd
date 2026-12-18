@@ -35,7 +35,7 @@ func NewReportHandler(entryRepo *repository.EntryRepository, loc *time.Location)
 
 // ReportsPage renders the reports page
 func (h *ReportHandler) ReportsPage(w http.ResponseWriter, r *http.Request) {
-	startDate, endDate := defaultReportDateStrings(time.Now().In(h.loc))
+	startDate, endDate := defaultReportDateStrings(h.now().In(h.loc))
 	if err := pages.ReportsPage(startDate, endDate, bookmarkletURL(middleware.RequestOrigin(r))).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return
@@ -85,6 +85,9 @@ func parseReportRange(query url.Values, today time.Time) (reportRange, error) {
 	last, err := time.Parse(reportDateLayout, rng.EndDate)
 	if err != nil {
 		return reportRange{}, errors.New("invalid end date")
+	}
+	if last.Before(first) {
+		return reportRange{}, errors.New("end date must be on or after start date")
 	}
 	rng.First, rng.Last = first, last
 	rng.Start = startOfDay(first, today.Location())
