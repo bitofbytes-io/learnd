@@ -30,8 +30,8 @@ func YouTubeVideoID(raw string) string {
 	var id string
 	switch strings.ToLower(u.Host) {
 	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com":
-		switch {
-		case u.Path == "/watch":
+		switch u.Path {
+		case "/watch":
 			query, err := url.ParseQuery(u.RawQuery)
 			if err != nil || len(query["v"]) != 1 {
 				return ""

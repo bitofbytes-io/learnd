@@ -28,7 +28,7 @@ func entryEditURL(id, returnTo string) string {
 }
 
 func sanitizeReturnTo(raw string) string {
-	if isValidRedirect(raw) {
+	if localRedirect(raw) != nil {
 		return raw
 	}
 	return "/"
@@ -52,7 +52,7 @@ func htmxCurrentPath(r *http.Request) string {
 		return ""
 	}
 	path := parsed.RequestURI()
-	if !isValidRedirect(path) {
+	if localRedirect(path) == nil {
 		return ""
 	}
 	return path

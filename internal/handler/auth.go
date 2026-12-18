@@ -65,35 +65,26 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	middleware.SetSessionCookie(w, h.apiToken, h.secureCookies)
 
-	// Redirect to the original URL if provided, otherwise home
-	redirectURL := r.FormValue("redirect")
-	if redirectURL == "" || !isValidRedirect(redirectURL) {
-		redirectURL = "/"
+	target := localRedirect(r.FormValue("redirect"))
+	if target == nil {
+		target = &url.URL{Path: "/"}
 	}
-	slog.Info("login successful", "redirect_to", sanitizeRedirectForLog(redirectURL))
-	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
+	slog.Info("login successful", "redirect_to", target.Path)
+	http.Redirect(w, r, target.String(), http.StatusSeeOther) // #nosec G710 -- localRedirect rejects nonlocal and encoded authority paths.
 }
 
-// isValidRedirect checks that the redirect URL is safe (relative path only)
-func isValidRedirect(rawURL string) bool {
-	if strings.ContainsAny(rawURL, "\\") || strings.IndexFunc(rawURL, unicode.IsControl) >= 0 {
-		return false
+// localRedirect permits only local absolute paths. Check both the submitted
+// text and the decoded path to reject encoded separators and control bytes.
+func localRedirect(raw string) *url.URL {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return nil
 	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Opaque != "" {
-		return false
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || strings.HasPrefix(u.Path, "//") ||
+		strings.Contains(u.Path, "\\") || strings.IndexFunc(u.Path, unicode.IsControl) >= 0 {
+		return nil
 	}
-	path := parsed.Path
-	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") &&
-		!strings.Contains(path, "\\") && strings.IndexFunc(path, unicode.IsControl) < 0
-}
-
-func sanitizeRedirectForLog(rawURL string) string {
-	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Path == "" {
-		return "/"
-	}
-	return parsed.Path
+	return u
 }
 
 // Logout clears the session cookie

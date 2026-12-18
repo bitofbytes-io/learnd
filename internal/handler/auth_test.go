@@ -9,14 +9,14 @@ import (
 
 func TestLoginRedirectValidation(t *testing.T) {
 	valid := []string{"/", "/entries/123", "/entries?tag=go#summary", "/search?q=https%3A%2F%2Fexample.test", "/my%20entry"}
-	invalid := []string{"", "https://example.test", "//example.test", `/\example.test`, `/%5cexample.test`, "/%2fexample.test", "/%0d%0aLocation:evil", "/\t/evil", "relative", "javascript:alert(1)"}
+	invalid := []string{"", "https://example.test", "//example.test", "//", "///example.test", "%2F%2Fevil.test", `/\example.test`, `/%5cexample.test`, "/%2fexample.test", "/%0d%0aLocation:evil", "/\t/evil", "relative", "javascript:alert(1)"}
 	for _, path := range valid {
-		if !isValidRedirect(path) {
+		if localRedirect(path) == nil {
 			t.Errorf("rejected %q", path)
 		}
 	}
 	for _, path := range invalid {
-		if isValidRedirect(path) {
+		if localRedirect(path) != nil {
 			t.Errorf("accepted %q", path)
 		}
 		form := url.Values{"api_key": {"secret"}, "redirect": {path}}
