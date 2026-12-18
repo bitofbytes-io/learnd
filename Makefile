@@ -9,7 +9,7 @@ configure-image:
 	$(eval REVISION ?= $(shell git rev-parse HEAD 2>/dev/null))
 	$(eval TAG ?= $(if $(SHORT_SHA),$(SHORT_SHA),dev))
 	$(eval VERSION ?= $(TAG))
-	$(eval SOURCE_URL ?= https://github.com/drywaters/learnd)
+	$(eval SOURCE_URL ?= https://github.com/bitofbytes-io/learnd)
 	@true
 
 ensure-image-tag: configure-image
@@ -43,10 +43,11 @@ vuln: ## Fail on reachable known vulnerabilities (pinned govulncheck)
 run: templ tail-prod ## Generate templ, build Tailwind, and run the app
 	go run ./cmd/learnd
 
-dev: ## Live-reload dev server (watches .go, .templ, .css files)
+dev: ## Live-reload dev server (watches .go, .templ, .css, .sql files)
 	air
 
 build: templ tail-prod ## Generate templ, build Tailwind, and build production binary
+	mkdir -p bin
 	go build -o bin/learnd ./cmd/learnd
 
 # Tailwind (using standalone CLI binary)

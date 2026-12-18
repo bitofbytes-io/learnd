@@ -7,9 +7,9 @@ tmp_dir = "tmp"
   cmd = "go build -o ./tmp/main ./cmd/learnd"
   entrypoint = ["./tmp/main"]
   delay = 500
-  include_ext = ["go", "templ", "css"]
-  include_dir = ["cmd", "internal", "tailwind"]
-  exclude_dir = ["tmp", "bin", "static", "migrations", "node_modules"]
+  include_ext = ["go", "templ", "css", "sql"]
+  include_dir = ["cmd", "internal", "tailwind", "migrations"]
+  exclude_dir = ["tmp", "bin", "static", "node_modules"]
   exclude_regex = ["_templ\\.go$"]
   kill_delay = "1s"
 

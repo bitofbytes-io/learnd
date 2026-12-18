@@ -1,5 +1,6 @@
 .git
 .github
+.auth/
 learnd.env
 local.mk
 bin/
