@@ -94,17 +94,25 @@ func activityTimeField(value *time.Time, loc *time.Location) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" class=\"input-field min-w-0 max-w-full text-sm\"> <button type=\"button\" id=\"clear-activity\" class=\"py-2 text-xs hover:underline cursor-pointer\">Use saved date</button></div><div id=\"activity-choice\" aria-live=\"polite\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" class=\"input-field min-w-0 max-w-full text-sm\"> <button type=\"button\" id=\"clear-activity\" class=\"py-2 text-xs hover:underline cursor-pointer\">Use saved date</button></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if repeated != nil {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<template id=\"saved-activity-choice\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Err = ActivityChoice(repeated, value).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</template>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div></div></details><script>\n\t\t(function () {\n\t\t\tconst picker = document.getElementById('activity-date');\n\t\t\tconst input = picker.querySelector('#occurred_at');\n\t\t\tconst label = picker.querySelector('#activity-label');\n\t\t\tconst choice = picker.querySelector('#activity-choice');\n\t\t\tconst originalChoice = choice.firstElementChild?.cloneNode(true);\n\t\t\tfunction update() {\n\t\t\t\t// Format the wall clock as written, independent of the device's time zone.\n\t\t\t\tlabel.textContent = input.value\n\t\t\t\t\t? new Date(input.value + 'Z').toLocaleString('en-US', {\n\t\t\t\t\t\tdateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'\n\t\t\t\t\t})\n\t\t\t\t\t: 'Set activity date';\n\t\t\t\tchoice.replaceChildren();\n\t\t\t\tif (originalChoice && input.value === input.defaultValue) {\n\t\t\t\t\tchoice.append(originalChoice.cloneNode(true));\n\t\t\t\t}\n\t\t\t}\n\t\t\tinput.addEventListener('input', update);\n\t\t\tpicker.addEventListener('invalid', function () { picker.open = true; }, true);\n\t\t\tpicker.querySelector('#clear-activity').addEventListener('click', function () {\n\t\t\t\tinput.value = '';\n\t\t\t\tupdate();\n\t\t\t\tpicker.open = false;\n\t\t\t\tpicker.querySelector('summary').focus();\n\t\t\t});\n\t\t\tchoice.addEventListener('htmx:afterSwap', function () {\n\t\t\t\tinput.form.querySelector('#form-error').replaceChildren();\n\t\t\t\tpicker.open = true;\n\t\t\t\tchoice.querySelector('input').focus();\n\t\t\t});\n\t\t\tinput.form.addEventListener('reset', function () {\n\t\t\t\tpicker.open = false;\n\t\t\t\tqueueMicrotask(update);\n\t\t\t});\n\t\t})();\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div id=\"activity-choice\" aria-live=\"polite\"></div></div></details><script>\n\t\t(function () {\n\t\t\tconst picker = document.getElementById('activity-date');\n\t\t\tconst input = picker.querySelector('#occurred_at');\n\t\t\tconst label = picker.querySelector('#activity-label');\n\t\t\tconst choice = picker.querySelector('#activity-choice');\n\t\t\tconst originalChoice = picker.querySelector('#saved-activity-choice')?.content;\n\t\t\tfunction update() {\n\t\t\t\t// Format the wall clock as written, independent of the device's time zone.\n\t\t\t\tlabel.textContent = input.value\n\t\t\t\t\t? new Date(input.value + 'Z').toLocaleString('en-US', {\n\t\t\t\t\t\tdateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'\n\t\t\t\t\t})\n\t\t\t\t\t: 'Set activity date';\n\t\t\t\tchoice.replaceChildren();\n\t\t\t\tif (originalChoice && input.value === input.defaultValue) {\n\t\t\t\t\tchoice.append(originalChoice.cloneNode(true));\n\t\t\t\t}\n\t\t\t}\n\t\t\t// HTMX restores cached markup without live input values. Rebuild the\n\t\t\t// label and occurrence controls from the restored field on every visit.\n\t\t\tupdate();\n\t\t\tinput.addEventListener('input', update);\n\t\t\tpicker.addEventListener('invalid', function () { picker.open = true; }, true);\n\t\t\tpicker.querySelector('#clear-activity').addEventListener('click', function () {\n\t\t\t\tinput.value = '';\n\t\t\t\tupdate();\n\t\t\t\tpicker.open = false;\n\t\t\t\tpicker.querySelector('summary').focus();\n\t\t\t});\n\t\t\tchoice.addEventListener('htmx:afterSwap', function () {\n\t\t\t\tinput.form.querySelector('#form-error').replaceChildren();\n\t\t\t\tpicker.open = true;\n\t\t\t\tchoice.querySelector('input').focus();\n\t\t\t});\n\t\t\tinput.form.addEventListener('reset', function () {\n\t\t\t\tpicker.open = false;\n\t\t\t\tqueueMicrotask(update);\n\t\t\t});\n\t\t})();\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -130,67 +138,49 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<fieldset class=\"mt-2 text-sm\"><legend>This time occurs twice. Which one?</legend><div class=\"flex flex-wrap gap-4 mt-1\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<fieldset class=\"mt-2 text-sm\"><legend>This time occurs twice. Which one?</legend><div class=\"flex flex-wrap gap-4 mt-1\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		for i, instant := range repeated.Instants {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<label class=\"inline-flex items-center gap-1.5 cursor-pointer\"><input type=\"radio\" name=\"occurred_at_offset\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<label class=\"inline-flex items-center gap-1.5 cursor-pointer\"><input type=\"radio\" name=\"occurred_at_offset\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(instant.Format("-07:00")).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 99, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 103, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if selected != nil && instant.Equal(selected.Truncate(time.Minute)) {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, " checked")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, " checked")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, " required> ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, " required> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if i == 0 {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "First (")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "First (")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 101, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 105, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, ")")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "Second (")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				var templ_7745c5c3_Var9 string
-				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
-				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 103, Col: 37}
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -198,13 +188,31 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
+			} else {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "Second (")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var9 string
+				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 107, Col: 37}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, ")")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</label>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</label>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</div></fieldset>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</div></fieldset>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

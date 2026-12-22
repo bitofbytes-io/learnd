@@ -42,11 +42,12 @@ templ activityTimeField(value *time.Time, loc *time.Location) {
 				/>
 				<button type="button" id="clear-activity" class="py-2 text-xs hover:underline cursor-pointer">Use saved date</button>
 			</div>
-			<div id="activity-choice" aria-live="polite">
-				if repeated != nil {
+			if repeated != nil {
+				<template id="saved-activity-choice">
 					@ActivityChoice(repeated, value)
-				}
-			</div>
+				</template>
+			}
+			<div id="activity-choice" aria-live="polite"></div>
 		</div>
 	</details>
 	<script>
@@ -55,7 +56,7 @@ templ activityTimeField(value *time.Time, loc *time.Location) {
 			const input = picker.querySelector('#occurred_at');
 			const label = picker.querySelector('#activity-label');
 			const choice = picker.querySelector('#activity-choice');
-			const originalChoice = choice.firstElementChild?.cloneNode(true);
+			const originalChoice = picker.querySelector('#saved-activity-choice')?.content;
 			function update() {
 				// Format the wall clock as written, independent of the device's time zone.
 				label.textContent = input.value
@@ -68,6 +69,9 @@ templ activityTimeField(value *time.Time, loc *time.Location) {
 					choice.append(originalChoice.cloneNode(true));
 				}
 			}
+			// HTMX restores cached markup without live input values. Rebuild the
+			// label and occurrence controls from the restored field on every visit.
+			update();
 			input.addEventListener('input', update);
 			picker.addEventListener('invalid', function () { picker.open = true; }, true);
 			picker.querySelector('#clear-activity').addEventListener('click', function () {
