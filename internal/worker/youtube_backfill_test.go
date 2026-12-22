@@ -128,23 +128,27 @@ func TestBackfillProvidersEnabledSeparately(t *testing.T) {
 	registry := enricher.NewRegistry(fakeEnricher{call: func(context.Context, string) (*enricher.Result, error) {
 		return &enricher.Result{CanonicalURL: url, SourceType: model.SourceTypeYouTube, Title: "Fetched title", Description: "Saved description"}, nil
 	}})
-	w := New(repo, registry, nil, Config{Backfill: fetch, Interval: 10 * time.Millisecond})
-	w.Start(ctx)
-	defer w.Stop()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		entry := testdb.RequireEntry(t, repo, id)
-		if entry.EnrichmentStatus == model.StatusOK {
-			if entry.SummaryStatus != model.StatusSkipped {
-				t.Fatalf("summary queued while disabled: %+v", entry)
+	// Stop the YouTube-only worker before the one-shot Gemini tick. Its
+	// polling loop can otherwise hold the shared gate during that tick.
+	func() {
+		w := New(repo, registry, nil, Config{Backfill: fetch, Interval: 10 * time.Millisecond})
+		w.Start(ctx)
+		defer w.Stop()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			entry := testdb.RequireEntry(t, repo, id)
+			if entry.EnrichmentStatus == model.StatusOK {
+				if entry.SummaryStatus != model.StatusSkipped {
+					t.Fatalf("summary queued while disabled: %+v", entry)
+				}
+				break
 			}
-			break
+			if time.Now().After(deadline) {
+				t.Fatal("worker did not fetch metadata")
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("worker did not fetch metadata")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	}()
 	sum := model.YouTubeBackfill{Gemini: true}
 	if err := repo.StartYouTubeBackfill(ctx, sum); err != nil {
 		t.Fatal(err)
