@@ -1,14 +1,9 @@
 package pages
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -130,13 +125,6 @@ func TestEditPage(t *testing.T) {
 }
 
 func TestEditPageSubmitsOnlyChanges(t *testing.T) {
-	if _, err := exec.LookPath("google-chrome"); err != nil {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			t.Fatal(err)
-		}
-		t.Skip("install google-chrome to test edit form submissions")
-	}
-
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Fatal(err)
@@ -189,16 +177,7 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 			</script></body>`, 1)
 
 			var puts atomic.Int32
-			mux := http.NewServeMux()
-			mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-				// Keep the page from fetching external fonts.
-				w.Header().Set("Content-Security-Policy", "connect-src 'self'; style-src 'self' 'unsafe-inline'")
-				_, _ = io.WriteString(w, page)
-			})
-			mux.HandleFunc("GET /static/htmx.min.js", func(w http.ResponseWriter, r *http.Request) {
-				http.ServeFile(w, r, "../../../static/htmx.min.js")
-			})
-			mux.HandleFunc("PUT /api/entries/"+entry.ID.String(), func(w http.ResponseWriter, r *http.Request) {
+			visitInChrome(t, page, "PUT /api/entries/"+entry.ID.String(), func(w http.ResponseWriter, r *http.Request) {
 				puts.Add(1)
 				if err := r.ParseForm(); err != nil {
 					t.Error(err)
@@ -208,26 +187,9 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 				}
 				w.WriteHeader(http.StatusNoContent)
 			})
-			server := httptest.NewServer(mux)
-			defer server.Close()
-			visitInChrome(t, server.URL)
 			if got := puts.Load(); got != 1 {
 				t.Errorf("received %d edit PUTs, want 1", got)
 			}
 		})
-	}
-}
-
-func visitInChrome(t *testing.T, url string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	// Give HTMX time to finish its asynchronous PUT before Chrome dumps the DOM and exits.
-	cmd := exec.CommandContext(ctx, "google-chrome", // #nosec G204 -- only the local httptest server URL varies.
-		"--headless", "--dump-dom", "--virtual-time-budget=5000", "--disable-background-networking", url)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("headless Chrome: %v\n%s", err, stderr.String())
 	}
 }

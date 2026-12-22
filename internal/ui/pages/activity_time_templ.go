@@ -112,7 +112,7 @@ func activityTimeField(value *time.Time, loc *time.Location) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div id=\"activity-choice\" aria-live=\"polite\"></div></div></details><script>\n\t\t(function () {\n\t\t\tconst picker = document.getElementById('activity-date');\n\t\t\tconst input = picker.querySelector('#occurred_at');\n\t\t\tconst label = picker.querySelector('#activity-label');\n\t\t\tconst choice = picker.querySelector('#activity-choice');\n\t\t\tconst originalChoice = picker.querySelector('#saved-activity-choice')?.content;\n\t\t\tfunction update() {\n\t\t\t\t// Format the wall clock as written, independent of the device's time zone.\n\t\t\t\tlabel.textContent = input.value\n\t\t\t\t\t? new Date(input.value + 'Z').toLocaleString('en-US', {\n\t\t\t\t\t\tdateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'\n\t\t\t\t\t})\n\t\t\t\t\t: 'Set activity date';\n\t\t\t\tchoice.replaceChildren();\n\t\t\t\tif (originalChoice && input.value === input.defaultValue) {\n\t\t\t\t\tchoice.append(originalChoice.cloneNode(true));\n\t\t\t\t}\n\t\t\t}\n\t\t\t// HTMX restores cached markup without live input values. Rebuild the\n\t\t\t// label and occurrence controls from the restored field on every visit.\n\t\t\tupdate();\n\t\t\tinput.addEventListener('input', update);\n\t\t\tpicker.addEventListener('invalid', function () { picker.open = true; }, true);\n\t\t\tpicker.querySelector('#clear-activity').addEventListener('click', function () {\n\t\t\t\tinput.value = '';\n\t\t\t\tupdate();\n\t\t\t\tpicker.open = false;\n\t\t\t\tpicker.querySelector('summary').focus();\n\t\t\t});\n\t\t\tchoice.addEventListener('htmx:afterSwap', function () {\n\t\t\t\tinput.form.querySelector('#form-error').replaceChildren();\n\t\t\t\tpicker.open = true;\n\t\t\t\tchoice.querySelector('input').focus();\n\t\t\t});\n\t\t\tinput.form.addEventListener('reset', function () {\n\t\t\t\tpicker.open = false;\n\t\t\t\tqueueMicrotask(update);\n\t\t\t});\n\t\t})();\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div id=\"activity-choice\" aria-live=\"polite\"></div></div></details><script>\n\t\t(function () {\n\t\t\tconst picker = document.getElementById('activity-date');\n\t\t\tconst input = picker.querySelector('#occurred_at');\n\t\t\tconst label = picker.querySelector('#activity-label');\n\t\t\tconst choice = picker.querySelector('#activity-choice');\n\t\t\tconst originalChoice = picker.querySelector('#saved-activity-choice')?.content;\n\t\t\tfunction update() {\n\t\t\t\t// Format the wall clock as written, independent of the device's time zone.\n\t\t\t\tlabel.textContent = input.value\n\t\t\t\t\t? new Date(input.value + 'Z').toLocaleString('en-US', {\n\t\t\t\t\t\tdateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'\n\t\t\t\t\t})\n\t\t\t\t\t: 'Set activity date';\n\t\t\t\tchoice.replaceChildren();\n\t\t\t\tif (originalChoice && input.value === input.defaultValue) {\n\t\t\t\t\tchoice.append(originalChoice.cloneNode(true));\n\t\t\t\t}\n\t\t\t}\n\t\t\t// HTMX restores cached markup without live input values. Rebuild the\n\t\t\t// label and occurrence controls from the restored field on every visit.\n\t\t\tupdate();\n\t\t\tinput.addEventListener('input', update);\n\t\t\tpicker.addEventListener('invalid', function () { picker.open = true; }, true);\n\t\t\tpicker.querySelector('#clear-activity').addEventListener('click', function () {\n\t\t\t\tinput.value = '';\n\t\t\t\tupdate();\n\t\t\t\tpicker.open = false;\n\t\t\t\tpicker.querySelector('summary').focus();\n\t\t\t});\n\t\t\tinput.form.addEventListener('htmx:beforeOnLoad', function (event) {\n\t\t\t\t// A late prompt belongs only to the date that was submitted.\n\t\t\t\tconst { xhr, requestConfig } = event.detail;\n\t\t\t\tif (xhr.getResponseHeader('HX-Retarget') === '#activity-choice' &&\n\t\t\t\t\trequestConfig.formData.get(input.name) !== input.value) {\n\t\t\t\t\tevent.preventDefault();\n\t\t\t\t}\n\t\t\t});\n\t\t\tchoice.addEventListener('htmx:afterSwap', function () {\n\t\t\t\tinput.form.querySelector('#form-error').replaceChildren();\n\t\t\t\tpicker.open = true;\n\t\t\t\tchoice.querySelector('input').focus();\n\t\t\t});\n\t\t\tinput.form.addEventListener('reset', function () {\n\t\t\t\tpicker.open = false;\n\t\t\t\tqueueMicrotask(update);\n\t\t\t});\n\t\t})();\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -150,7 +150,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(instant.Format("-07:00")).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 103, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 111, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
@@ -178,7 +178,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 105, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 113, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 				if templ_7745c5c3_Err != nil {
@@ -196,7 +196,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 				var templ_7745c5c3_Var9 string
 				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 107, Col: 37}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 115, Col: 37}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {

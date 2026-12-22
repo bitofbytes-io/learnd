@@ -80,6 +80,14 @@ templ activityTimeField(value *time.Time, loc *time.Location) {
 				picker.open = false;
 				picker.querySelector('summary').focus();
 			});
+			input.form.addEventListener('htmx:beforeOnLoad', function (event) {
+				// A late prompt belongs only to the date that was submitted.
+				const { xhr, requestConfig } = event.detail;
+				if (xhr.getResponseHeader('HX-Retarget') === '#activity-choice' &&
+					requestConfig.formData.get(input.name) !== input.value) {
+					event.preventDefault();
+				}
+			});
 			choice.addEventListener('htmx:afterSwap', function () {
 				input.form.querySelector('#form-error').replaceChildren();
 				picker.open = true;

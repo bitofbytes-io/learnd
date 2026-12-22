@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -207,5 +209,44 @@ func TestCaptureEntriesSectionIsTheSwapTarget(t *testing.T) {
 	}, nil)
 	if got := strings.Count(body, "Page 1 of 1"); got != 2 {
 		t.Fatalf("pagination rendered %d times, want above and below the list: %s", got, body)
+	}
+}
+
+// A late repeated-time prompt must not block saving a corrected date.
+func TestActivityChoiceResponse(t *testing.T) {
+	for _, tt := range []struct {
+		name, afterSubmit string
+		wantChoice        bool
+	}{
+		{"unchanged", "", true},
+		{"cleared", `document.getElementById('clear-activity').click();`, false},
+		{"changed", `form.elements.occurred_at.value = '2026-11-02T09:15';`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			page := renderPage(t, CapturePage(nil, ui.PaginationView{}, ui.DashboardFilter{}, 0, nil, 0, "", time.UTC))
+			// Apply the edit synchronously, before the async response arrives.
+			page = strings.Replace(page, "</body>", `<script>
+				window.addEventListener('load', function () {
+					const form = document.getElementById('capture-form');
+					form.elements.url.value = 'https://example.test';
+					form.elements.occurred_at.value = '2026-11-01T01:30';
+					form.addEventListener('htmx:afterRequest', () => form.dataset.received = 'true');
+					form.requestSubmit();
+					`+tt.afterSubmit+`
+				});
+			</script></body>`, 1)
+			dom := visitInChrome(t, page, "POST /api/entries", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("HX-Retarget", "#activity-choice")
+				w.Header().Set("HX-Reswap", "innerHTML")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `<input type="radio" name="occurred_at_offset" required>`)
+			})
+			if !strings.Contains(dom, `data-received="true"`) {
+				t.Fatal("browser did not receive the response")
+			}
+			if got := strings.Contains(dom, `name="occurred_at_offset"`); got != tt.wantChoice {
+				t.Errorf("occurrence prompt present = %t, want %t", got, tt.wantChoice)
+			}
+		})
 	}
 }
