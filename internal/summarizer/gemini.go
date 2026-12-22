@@ -33,10 +33,36 @@ func NewGeminiSummarizerWithModel(ctx context.Context, apiKey, modelName string)
 	return newGeminiSummarizer(ctx, apiKey, modelName, "", nil)
 }
 
+// The SDK can lose the HTTP status if the error body is truncated or
+// malformed. For denials, use the status alone and omit the response body.
+type geminiTransport struct{ http.RoundTripper }
+
+func (t geminiTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(req)
+	if err == nil && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) {
+		_ = resp.Body.Close()
+		resp.Body = http.NoBody
+		resp.ContentLength = 0
+	}
+	return resp, err
+}
+
 // newGeminiSummarizer builds the summarizer. Tests can override the base URL
 // and HTTP client. The x-goog-api-key header keeps the API key out of URLs
 // and transport errors.
 func newGeminiSummarizer(ctx context.Context, apiKey, modelName, baseURL string, httpClient *http.Client) (*GeminiSummarizer, error) {
+	transport := http.DefaultTransport
+	if httpClient == nil {
+		httpClient = &http.Client{}
+	} else {
+		cloned := *httpClient
+		httpClient = &cloned
+		if httpClient.Transport != nil {
+			transport = httpClient.Transport
+		}
+	}
+	httpClient.Transport = geminiTransport{transport}
+
 	// Only 503 is retried, with the SDK's backoff; the caller's context bounds
 	// the total wait.
 	attempts := int32(geminiRetryAttempts)

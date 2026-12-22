@@ -107,7 +107,11 @@ func TestYouTubeBackfillSharedGateAndSnapshot(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if err := repo.PauseYouTubeBackfill(ctx, true); err != nil {
+	running, err := repo.YouTubeBackfillStatus(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.PauseYouTubeBackfill(ctx, true, running.Revision); err != nil {
 		t.Fatal(err)
 	}
 	events[0].OccurredAt = time.Now()
@@ -128,7 +132,7 @@ func TestYouTubeBackfillSharedGateAndSnapshot(t *testing.T) {
 		}
 	}
 	blocked()
-	if err := repo.PauseYouTubeBackfill(ctx, false); err != nil {
+	if err := repo.PauseYouTubeBackfill(ctx, false, got.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if _, claim, err := repo.ClaimYouTubeBackfill(ctx, model.YouTubeBackfill{Gemini: true}); err != nil || claim != nil {
@@ -196,6 +200,25 @@ func TestYouTubeBackfillSharedGateAndSnapshot(t *testing.T) {
 	got, err = repo.YouTubeBackfillStatus(ctx, opts)
 	if err != nil || got.Remaining != 124 || got.Paused {
 		t.Fatalf("failed enrichment left blocked work: %+v %v", got, err)
+	}
+	// Revoking a lease must preserve the user's change and still let the
+	// latest provider denial pause the rest of this run.
+	if _, err := pool.Exec(ctx, "UPDATE youtube_backfill SET next_at=NOW()"); err != nil {
+		t.Fatal(err)
+	}
+	kind, claim, err = repo.ClaimYouTubeBackfill(ctx, opts)
+	if err != nil || claim == nil {
+		t.Fatalf("missing claim: %v", err)
+	}
+	if _, err := repo.Delete(ctx, claim.Entry.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.HoldLimitedBackfill(ctx, kind, claim); err != nil {
+		t.Fatal(err)
+	}
+	got, err = repo.YouTubeBackfillStatus(ctx, opts)
+	if err != nil || !got.Paused || !got.Limited || got.Remaining != 123 {
+		t.Fatalf("lost provider denial after deletion: %+v %v", got, err)
 	}
 }
 

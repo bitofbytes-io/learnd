@@ -230,14 +230,29 @@ func (w *Worker) finishError(parent context.Context, kind repository.JobKind, cl
 		status = model.StatusPending
 		errorMessage = nil
 	}
+	if claim.Backfill && (errors.Is(cause, enricher.ErrYouTubeLimited) || summarizer.GeminiLimited(cause)) {
+		// A transient database outage must not lose the provider denial.
+		// Retry the idempotent pause, never the provider call. Only this
+		// backfill loop waits. Shutdown still gets one bounded attempt.
+		timeout, stop := context.WithTimeout(parent, repository.JobLease)
+		defer stop()
+		for {
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := w.entryRepo.HoldLimitedBackfill(cleanup, kind, claim)
+			cancel()
+			if err == nil {
+				return
+			}
+			slog.Error("pause YouTube backfill", "error", err)
+			select {
+			case <-timeout.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if claim.Backfill && (errors.Is(cause, enricher.ErrYouTubeLimited) || summarizer.GeminiLimited(cause)) {
-		if err := w.entryRepo.HoldLimitedBackfill(cleanup, kind, claim); err != nil {
-			slog.Error("pause YouTube backfill", "error", err)
-		}
-		return
-	}
 	err := w.entryRepo.FinishJob(cleanup, kind, claim, status, errorMessage)
 	if err != nil && !errors.Is(err, repository.ErrClaimLost) {
 		slog.Error("finish job", "kind", kind, "id", claim.Entry.ID, "error", err)

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,8 @@ func TestYouTubeBackfillThroughRouter(t *testing.T) {
 	cfg := &config.Config{APIToken: testAPIToken, Location: time.UTC}
 	router := New(cfg, repo, pool, false).Router()
 	const route = "/imports/youtube/backfill"
+	var revision string
+	control := regexp.MustCompile(`name="revision" value="([^"]+)"`)
 	check := func(method, path, action string, auth bool, status int, want ...string) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader("action="+action))
@@ -28,6 +31,9 @@ func TestYouTubeBackfillThroughRouter(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
+		if parts := control.FindStringSubmatch(rec.Body.String()); len(parts) == 2 {
+			revision = parts[1]
+		}
 		if rec.Code != status {
 			t.Fatalf("got %d, want %d: %s", rec.Code, status, rec.Body.String())
 		}
@@ -48,16 +54,23 @@ func TestYouTubeBackfillThroughRouter(t *testing.T) {
 	check("POST", route, "start", true, 200, "Configure the YouTube API")
 	cfg.YouTubeAPIKey = "test"
 	router = New(cfg, repo, pool, false).Router()
-	check("GET", route, "", true, 200, "Gemini is disabled", "YouTube lookup")
+	check("GET", route, "", true, 200, "Gemini is disabled", "YouTube lookup", `name="youtube" value="on"`)
 	router = New(cfg, repo, pool, true).Router()
 	check("POST", route, "start", false, 403)
 	check("POST", route, "bogus", true, 400)
 	check("GET", "/imports/youtube", "", true, 200, "Gemini receives", "API quota", `value="start"`)
-	check("POST", route, "start", true, 200, "0 of 1 entry processed", `value="pause"`, "every 15s")
-	check("POST", route, "pause", true, 200, "Paused", `value="resume"`)
+	check("POST", route, "start&youtube=on", true, 422, "providers changed")
+	check("GET", route, "", true, 200, `name="gemini" value="on"`, `value="start"`)
+	check("POST", route, "start&youtube=on&gemini=on", true, 200, "0 of 1 entry processed", `value="pause"`, "every 15s")
+	check("POST", route, "pause&revision="+revision, true, 200, "Paused", `value="resume"`)
 	check("GET", route, "", true, 200, "Paused")
-	check("POST", route, "resume", true, 200, "Running in the background")
+	stale := revision
+	check("POST", route, "resume&revision="+revision, true, 200, "Running in the background")
 	cfg.YouTubeAPIKey = ""
 	router = New(cfg, repo, pool, true).Router()
 	check("GET", route, "", true, 200, "Waiting for video details or a provider", "YouTube is disabled")
+	router = New(cfg, repo, pool, false).Router()
+	check("GET", route, "", true, 200, `value="pause"`)
+	check("POST", route, "pause&revision="+revision, true, 200, "Paused")
+	check("POST", route, "resume&revision="+stale, true, 200, "Paused")
 }

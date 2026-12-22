@@ -9,7 +9,7 @@ import (
 
 func (h *YouTubeImportHandler) backfillView(r *http.Request) pages.YouTubeBackfillView {
 	view := pages.YouTubeBackfillView{Options: h.backfill}
-	if h.backfill.YouTube || h.backfill.Gemini {
+	if h.repo != nil {
 		status, err := h.repo.YouTubeBackfillStatus(r.Context(), h.backfill)
 		if err != nil {
 			slog.Error("load YouTube backfill status")
@@ -30,11 +30,18 @@ func (h *YouTubeImportHandler) Backfill(w http.ResponseWriter, r *http.Request) 
 	var err error
 	switch r.PostFormValue("action") {
 	case "start":
+		// Another replica or a configuration change must not add a recipient
+		// that was absent from the disclosure on the submitted form.
+		if (r.PostFormValue("youtube") == "on") != h.backfill.YouTube ||
+			(r.PostFormValue("gemini") == "on") != h.backfill.Gemini {
+			h.renderBackfill(w, r, "The available providers changed. Refresh the page to review them before starting.")
+			return
+		}
 		err = h.repo.StartYouTubeBackfill(r.Context(), h.backfill)
 	case "pause":
-		err = h.repo.PauseYouTubeBackfill(r.Context(), true)
+		err = h.repo.PauseYouTubeBackfill(r.Context(), true, r.PostFormValue("revision"))
 	case "resume":
-		err = h.repo.PauseYouTubeBackfill(r.Context(), false)
+		err = h.repo.PauseYouTubeBackfill(r.Context(), false, r.PostFormValue("revision"))
 	default:
 		http.Error(w, "Unknown backfill action", http.StatusBadRequest)
 		return

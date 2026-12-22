@@ -29,7 +29,7 @@ type youtubeImportRepo interface {
 	ImportYouTubeHistory(context.Context, []takeout.Event, bool) (repository.TakeoutResult, error)
 	YouTubeBackfillStatus(context.Context, model.YouTubeBackfill) (model.YouTubeBackfillStatus, error)
 	StartYouTubeBackfill(context.Context, model.YouTubeBackfill) error
-	PauseYouTubeBackfill(context.Context, bool) error
+	PauseYouTubeBackfill(context.Context, bool, string) error
 }
 
 // YouTubeImportHandler previews or imports a user-uploaded Takeout archive.

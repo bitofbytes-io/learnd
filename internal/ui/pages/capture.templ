@@ -253,8 +253,20 @@ templ dashboardFiltersHistoryScript() {
 	</script>
 }
 
+// A single list refresh picks up completed backfill work even when the page
+// was opened before the worker claimed the row.
+func entriesTrigger(entries []ui.EntryView) string {
+	const refresh = "refreshEntries from:body"
+	for _, e := range entries {
+		if e.EnrichmentStatus == model.StatusBackfillPending || e.SummaryStatus == model.StatusBackfillPending {
+			return refresh + ", every 60s"
+		}
+	}
+	return refresh
+}
+
 templ CaptureEntriesSection(entries []ui.EntryView, pagination ui.PaginationView, filter ui.DashboardFilter, totalEntries int) {
-	<div id="dashboard-entries-region" hx-get="" hx-trigger="refreshEntries from:body" hx-swap="outerHTML show:none" hx-sync="#dashboard-filters:drop" hx-disinherit="hx-sync">
+	<div id="dashboard-entries-region" hx-get="" hx-trigger={ entriesTrigger(entries) } hx-swap="outerHTML show:none" hx-sync="#dashboard-filters:drop" hx-disinherit="hx-sync">
 		<div class="flex items-center justify-between mb-4 gap-4">
 			<h2 class="font-display text-lg font-medium" style="color: var(--color-ink);">
 				if filter.Active() {

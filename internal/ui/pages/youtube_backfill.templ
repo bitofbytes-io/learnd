@@ -35,7 +35,7 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 		<h2 class="font-display text-xl font-semibold">Fill missing YouTube details</h2>
 		if view.Error != "" {
 			<p role="alert" style="color: var(--color-error);">{ view.Error }</p>
-		} else if !view.Options.YouTube && !view.Options.Gemini {
+		} else if s.Remaining == 0 && !view.Options.YouTube && !view.Options.Gemini {
 			<p>Configure the YouTube API to fetch video descriptions or Gemini to summarize entries that already have metadata.</p>
 		} else {
 			if s.Remaining > 0 {
@@ -76,10 +76,10 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 						}
 					</div>
 					<p>
-						if s.Fetches > 0 {
+						if view.Options.YouTube {
 							YouTube receives video IDs to look up descriptions and durations.
 						}
-						if s.Summaries > 0 {
+						if view.Options.Gemini {
 							Gemini receives titles, descriptions and tags unless a cached summary is available.
 						}
 						Requests use your API quota and may incur charges.
@@ -101,7 +101,14 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 					hx-post="/imports/youtube/backfill" hx-target="#youtube-backfill" hx-swap="outerHTML"
 					hx-sync="#youtube-backfill:replace" hx-disabled-elt="find button"
 				>
+					<input type="hidden" name="revision" value={ s.Revision }/>
 					if s.Remaining == 0 {
+						if view.Options.YouTube {
+							<input type="hidden" name="youtube" value="on"/>
+						}
+						if view.Options.Gemini {
+							<input type="hidden" name="gemini" value="on"/>
+						}
 						<button type="submit" class="btn-primary" name="action" value="start">Fill missing details</button>
 					} else if s.Paused {
 						<button type="submit" class="btn-primary" name="action" value="resume">Resume</button>

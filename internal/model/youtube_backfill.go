@@ -15,6 +15,7 @@ func (b YouTubeBackfill) Delay() time.Duration {
 }
 
 type YouTubeBackfillStatus struct {
+	Revision                 string
 	Total, Remaining         int
 	Fetches, Summaries       int
 	Paused, Limited, Waiting bool

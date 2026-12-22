@@ -69,7 +69,7 @@ func TestBackfillTakeoutThroughWorker(t *testing.T) {
 		if err != nil || !s.Paused || !s.Limited || s.Remaining != 2 {
 			t.Fatalf("expected quota pause %+v %v", s, err)
 		}
-		if err := repo.PauseYouTubeBackfill(ctx, false); err != nil {
+		if err := repo.PauseYouTubeBackfill(ctx, false, s.Revision); err != nil {
 			t.Fatal(err)
 		}
 		tick()

@@ -329,3 +329,16 @@ func TestBuildPrompt(t *testing.T) {
 		t.Error("expected description truncated to 1000 bytes with an ellipsis")
 	}
 }
+
+func TestGeminiPreservesLimitWithTruncatedResponse(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		g := newTestSummarizer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			writeJSON(w, status, `{"error":`)
+		})
+		_, err := g.Summarize(t.Context(), testInput())
+		if !GeminiLimited(err) {
+			t.Fatalf("lost status %d: %v", status, err)
+		}
+	}
+}

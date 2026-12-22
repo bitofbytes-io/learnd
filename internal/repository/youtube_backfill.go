@@ -78,14 +78,14 @@ func (r *EntryRepository) YouTubeBackfillStatus(ctx context.Context, opts model.
 		return s, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	err = tx.QueryRow(ctx, `SELECT total, paused, limited, remaining, waiting
+	err = tx.QueryRow(ctx, `SELECT revision::text, total, paused, limited, remaining, waiting
         FROM youtube_backfill CROSS JOIN (
             SELECT count(*) AS remaining, count(*) FILTER (WHERE
                 ($1 AND enrichment_status IN ('backfill_pending','backfill_processing')) OR
                 ($2 AND enrichment_status = 'ok' AND summary_status IN ('backfill_pending','backfill_processing'))
             ) = 0 AS waiting
             FROM entries WHERE `+backfillWork+`
-        ) work`, opts.YouTube, opts.Gemini).Scan(&s.Total, &s.Paused, &s.Limited, &s.Remaining, &s.Waiting)
+        ) work`, opts.YouTube, opts.Gemini).Scan(&s.Revision, &s.Total, &s.Paused, &s.Limited, &s.Remaining, &s.Waiting)
 	s.Waiting = s.Waiting && s.Remaining > 0
 	if err != nil || s.Remaining > 0 || (!opts.YouTube && !opts.Gemini) {
 		return s, err
@@ -128,19 +128,23 @@ func (r *EntryRepository) StartYouTubeBackfill(ctx context.Context, opts model.Y
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE youtube_backfill SET total = $1, paused = FALSE, limited = FALSE`, tag.RowsAffected()); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE youtube_backfill SET total = $1, paused = FALSE, limited = FALSE,
+        revision = gen_random_uuid(), last_claim_token = NULL`, tag.RowsAffected()); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (r *EntryRepository) PauseYouTubeBackfill(ctx context.Context, paused bool) error {
-	_, err := r.pool.Exec(ctx, "UPDATE youtube_backfill SET paused = $1, limited = limited AND $1", paused)
+// Ignore stale controls, especially a Resume from a tab showing a previous pause.
+func (r *EntryRepository) PauseYouTubeBackfill(ctx context.Context, paused bool, revision string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE youtube_backfill SET paused = $1, limited = FALSE,
+        revision = gen_random_uuid() WHERE revision::text = $2 AND paused <> $1`, paused, revision)
 	return err
 }
 
 // HoldLimitedBackfill returns the affected job to the queue and pauses the run
-// atomically. A stale response cannot pause a later run or undo a manual edit.
+// atomically. Even if an edit revoked the entry lease, a denial still applies
+// to this run until a newer claim or run supersedes it.
 func (r *EntryRepository) HoldLimitedBackfill(ctx context.Context, kind JobKind, claim *JobClaim) error {
 	if kind != EnrichmentJob && kind != SummaryJob {
 		return fmt.Errorf("invalid job kind %q", kind)
@@ -149,9 +153,9 @@ func (r *EntryRepository) HoldLimitedBackfill(ctx context.Context, kind JobKind,
         UPDATE entries SET %[1]s_status = 'backfill_pending', %[1]s_claim_token = NULL, %[1]s_lease_expires_at = NULL
         WHERE id = $1 AND %[1]s_status = 'backfill_processing'
           AND %[1]s_claim_token = $2 AND %[1]s_lease_expires_at > clock_timestamp()
-        RETURNING id
     )
-    UPDATE youtube_backfill SET paused = TRUE, limited = TRUE WHERE EXISTS (SELECT FROM released)`, kind)
+    UPDATE youtube_backfill SET paused = TRUE, limited = TRUE, revision = gen_random_uuid(),
+        last_claim_token = NULL WHERE last_claim_token = $2`, kind)
 	_, err := r.pool.Exec(ctx, query, claim.Entry.ID, claim.Token)
 	return err
 }
@@ -186,7 +190,8 @@ func (r *EntryRepository) ClaimYouTubeBackfill(ctx context.Context, opts model.Y
 		if claim == nil {
 			continue
 		}
-		_, err = tx.Exec(ctx, `UPDATE youtube_backfill SET next_at = clock_timestamp() + $1 * INTERVAL '1 second'`, opts.Delay().Seconds())
+		_, err = tx.Exec(ctx, `UPDATE youtube_backfill SET last_claim_token = $2,
+            next_at = clock_timestamp() + $1 * INTERVAL '1 second'`, opts.Delay().Seconds(), claim.Token)
 		if err != nil {
 			return "", nil, err
 		}

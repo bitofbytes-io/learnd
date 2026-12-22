@@ -81,7 +81,7 @@ On Capture, open **Fill missing YouTube details** to see how many lookups and su
 - With Gemini enabled, Learnd fills blank summaries after enrichment succeeds. It reuses a cached summary for the same video when available. Otherwise it sends the title, description and tag to Gemini. API usage may incur charges.
 - Existing text, watch times, active jobs and explicit summary refreshes are preserved. Deleted or private videos can fail, and some videos have no description. Check **Show failed** on Capture for errors.
 
-The backfill starts at most one step every 20 seconds by default, shared by all replicas. A lookup and a summary are separate steps. Set `YOUTUBE_BACKFILL_INTERVAL` consistently on all replicas to slow it down. Regular captures and manual retries run independently and can use the same provider quotas. A backfill HTTP 429 or 403 pauses the run with the entry still queued. Check your quota or API access before choosing **Resume**.
+The backfill starts at most one step every 20 seconds by default, shared by all replicas. A lookup and a summary are separate steps. Set `YOUTUBE_BACKFILL_INTERVAL` consistently on all replicas to slow it down. Regular captures and manual retries run independently and can use the same provider quotas. A backfill HTTP 429 or 403 pauses the run with the entry still queued. Check your quota or API access before choosing **Resume**. The worker retries saving a pause during a temporary database outage. If the database stays unavailable through lease expiry or worker shutdown, the pause may be lost.
 
 If a provider becomes unavailable, work that needs it stays queued. Restore the provider to finish the run before starting another one.
 
