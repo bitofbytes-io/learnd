@@ -58,7 +58,9 @@ Secrets support corresponding `*_FILE` variables. The application also checks de
 
 ## Activity dates and YouTube history
 
-Use **Watched/listened at** on Capture or Edit to log when you actually consumed something. The timestamp is optional and separate from when Learnd saved the entry. The dashboard, reports and CSV date filters use the activity time when present and otherwise fall back to the saved date. CSV exports include the explicit activity timestamp (when provided) and the creation timestamp.
+Entries use the date you saved them by default. Choose **Set activity date** on Capture or Edit to enter a different date and time in the app’s time zone. To change it, select the date beside **Activity** on Edit. **Use saved date** clears it. If the clocks go back and a time occurs twice, choose the first or second occurrence.
+
+The dashboard, reports and CSV date filters use the activity time when present and otherwise fall back to the saved date. CSV exports include the explicit activity timestamp (when provided) and the creation timestamp. Editing other fields preserves the original timestamp, including seconds.
 
 With YouTube enrichment enabled, direct YouTube video links use the Data API. A link to another website that contains a YouTube URL in its query is still a link to that website. The web enricher fetches the submitted public page, including its query string, without the YouTube API key.
 

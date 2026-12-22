@@ -46,10 +46,17 @@ func TestParse(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 			if when != nil {
-				input, offset := FormatInput(when, loc)
+				input, repeated := FormatInput(when, loc)
+				if len(input) != len("2006-01-02T15:04") {
+					t.Fatalf("expected minute precision, got %q", input)
+				}
+				offset := ""
+				if repeated != nil {
+					offset = when.In(loc).Format("-07:00")
+				}
 				reparsed, err := Parse(input, offset, loc)
-				if err != nil || !reparsed.Equal(when.Truncate(time.Second)) {
-					t.Fatalf("edit changed the instant: %v, %v, %v", when, reparsed, err)
+				if err != nil || !reparsed.Equal(when.Truncate(time.Minute)) {
+					t.Fatalf("edit changed the displayed minute: %v, %v, %v", when, reparsed, err)
 				}
 			}
 		})

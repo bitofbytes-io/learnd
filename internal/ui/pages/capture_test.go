@@ -50,6 +50,8 @@ func TestCapturePage(t *testing.T) {
 				`name="time_spent"`,
 				`name="quantity"`,
 				`name="notes"`,
+				"Set activity date",
+				`type="datetime-local" id="occurred_at" name="occurred_at"`,
 				"Save Entry",
 				`<div id="form-error"`,
 				`<div id="duplicate-warning"`,
@@ -64,7 +66,7 @@ func TestCapturePage(t *testing.T) {
 				`href="/reports"`,
 				`action="/logout"`,
 			},
-			absent: []string{"Retry all failed", "No entries match.", "matching entr"},
+			absent: []string{"Retry all failed", "No entries match.", "matching entr", `name="occurred_at_offset"`, "UTC offset"},
 		},
 		{
 			name:         "entries, tags and prefilled URL",

@@ -65,16 +65,16 @@ templ EditPage(entry ui.EntryView, returnTo string, tags []string) {
 					>
 						<div id="form-error" class="mb-4"></div>
 
-						<!-- User Fields Section -->
 						<div class="mb-6">
-							<h2 class="text-xs font-semibold uppercase tracking-wide mb-4" style="color: var(--color-ink-lighter);">
-								User Fields
-							</h2>
-
-							<div class="space-y-4">
+							<div class="flex flex-wrap items-start justify-between gap-x-4 mb-3 sm:[&_summary]:ml-auto">
+								<h2 class="pt-2 text-xs font-semibold uppercase tracking-wide" style="color: var(--color-ink-lighter);">
+									Activity
+								</h2>
 								@activityTimeField(entry.OccurredAt, entry.DisplayLocation())
-								<div class="flex flex-col sm:flex-row gap-4">
-									<div class="flex-grow">
+							</div>
+							<div class="space-y-4">
+								<div class="grid grid-cols-2 sm:grid-cols-[1fr_8rem_8rem] gap-4">
+									<div class="col-span-2 sm:col-span-1 min-w-0">
 										<label for="tag" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
 											Tag
 										</label>
@@ -244,23 +244,17 @@ templ editScript() {
 			if (editForm) {
 				// Background jobs and other editors can change any untouched field.
 				const initial = new FormData(editForm);
-				const activity = editForm.elements.occurred_at;
-				const offset = editForm.elements.occurred_at_offset;
-				activity.addEventListener('input', function() {
-					// A changed wall time needs its own offset only if ambiguous.
-					offset.value = activity.value === initial.get(activity.name) ? initial.get(offset.name) : '';
-				});
 				editForm.addEventListener('htmx:configRequest', function(evt) {
 					if (evt.detail.elt !== editForm) {
 						return;
 					}
 					const data = evt.detail.formData;
-					// Keep the wall time and its offset together. Resubmitting an
-					// unchanged picker would also drop fractional seconds.
-					const timeChanged = activity.value !== initial.get(activity.name) ||
-						offset.value !== initial.get(offset.name);
+					// Preserve the exact stored instant when the displayed minute
+					// and (for repeated times) clock occurrence are unchanged.
+					const timeChanged = data.get('occurred_at') !== initial.get('occurred_at') ||
+						data.get('occurred_at_offset') !== initial.get('occurred_at_offset');
 					for (const [name, value] of initial) {
-						if (name === activity.name || name === offset.name) {
+						if (name === 'occurred_at' || name === 'occurred_at_offset') {
 							if (!timeChanged) data.delete(name);
 						} else if (data.get(name) === value) {
 							data.delete(name);

@@ -26,6 +26,7 @@ func TestEditPage(t *testing.T) {
 		Entry: model.Entry{
 			ID:               id,
 			CreatedAt:        time.Date(2025, time.March, 4, 10, 0, 0, 0, time.UTC),
+			OccurredAt:       new(time.Date(2025, time.March, 3, 16, 30, 45, 123456000, time.UTC)),
 			SourceURL:        "https://example.test/articles/go",
 			Domain:           new("example.test"),
 			Tag:              new("go-lang"),
@@ -72,6 +73,9 @@ func TestEditPage(t *testing.T) {
 				`hx-post="/api/entries/` + id.String() + `/refresh-summary"`,
 				`<a href="https://example.test/articles/go" target="_blank" rel="noopener noreferrer"`,
 				"Mar 4, 2025",
+				"Mar 3, 2025, 4:30 PM",
+				`value="2025-03-03T16:30"`,
+				"Use saved date",
 				"example.test</span>",
 				`id="tag" name="tag" value="go-lang"`,
 				`list="tag-suggestions"`,
@@ -90,7 +94,7 @@ func TestEditPage(t *testing.T) {
 				"Re-fetch",
 				"Re-summarize",
 			},
-			absent: []string{`<option value="youtube" selected`, `<option value="other" selected`},
+			absent: []string{`<option value="youtube" selected`, `<option value="other" selected`, `name="occurred_at_offset"`, `step="1"`},
 		},
 		{
 			name:     "entry without optional fields",
@@ -98,6 +102,7 @@ func TestEditPage(t *testing.T) {
 			returnTo: "/",
 			want: []string{
 				`data-return-to="/"`,
+				"Set activity date",
 				`id="tag" name="tag" value=""`,
 				`id="time_spent" name="time_spent" value=""`,
 				`id="quantity" name="quantity" value=""`,
@@ -132,6 +137,12 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 		t.Skip("install google-chrome to test edit form submissions")
 	}
 
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second occurrence of 1:30 AM, with precision hidden by the picker.
+	occurred := time.Date(2026, 11, 1, 6, 30, 45, 123456000, time.UTC)
 	const original = "First line\nSecond line"
 	tests := []struct {
 		name  string
@@ -142,11 +153,17 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 		{"reverted", []map[string]string{{"summary": "draft", "title": "draft"}, {"summary": original, "title": ""}}, url.Values{}},
 		{"cleared", []map[string]string{{"description": "", "summary": ""}}, url.Values{"description": {""}, "summary": {""}}},
 		{"replaced", []map[string]string{{"summary": "New & improved", "title": "Title", "source_type": "article"}}, url.Values{"summary": {"New & improved"}, "title": {"Title"}, "source_type": {"article"}}},
-		{"changed activity", []map[string]string{{"occurred_at": "2025-01-01T10:12"}}, url.Values{"occurred_at": {"2025-01-01T10:12"}, "occurred_at_offset": {""}}},
+		{"changed activity", []map[string]string{{"occurred_at": "2025-01-01T10:12"}}, url.Values{"occurred_at": {"2025-01-01T10:12"}}},
+		{"cleared activity", []map[string]string{{"occurred_at": ""}}, url.Values{"occurred_at": {""}}},
+		{"reverted activity", []map[string]string{{"occurred_at": "2026-12-16T11:00"}, {"occurred_at": "2026-11-01T01:30"}}, url.Values{}},
+		{"changed occurrence", []map[string]string{{"occurred_at_offset": "-04:00"}}, url.Values{"occurred_at": {"2026-11-01T01:30"}, "occurred_at_offset": {"-04:00"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SummaryText: new(original), Description: new("Old"), SourceType: model.SourceTypeOther, OccurredAt: new(time.Unix(1234567890, 123456000))}}
+			entry := ui.EntryView{Location: loc, Entry: model.Entry{
+				ID: uuid.New(), SummaryText: new(original), Description: new("Old"),
+				SourceType: model.SourceTypeOther, OccurredAt: &occurred,
+			}}
 			// Keep the success redirect on the same page.
 			page := renderPage(t, EditPage(entry, "#done", nil))
 			edits, err := json.Marshal(tt.edits)
@@ -161,7 +178,10 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 						for (const [name, value] of Object.entries(changes)) {
 							const field = form.elements[name];
 							field.value = value;
-							field.dispatchEvent(new Event("input", {bubbles: true}));
+							// Radio groups expose a RadioNodeList, not a single input.
+							if (field instanceof HTMLElement) {
+								field.dispatchEvent(new Event("input", {bubbles: true}));
+							}
 						}
 					}
 					form.requestSubmit();

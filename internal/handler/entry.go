@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/drywaters/learnd/internal/activitytime"
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/ui"
@@ -46,6 +47,19 @@ func (h *EntryHandler) RegisterRoutes(r chi.Router) {
 	r.Get("/entries/{id}/edit", h.EditPage)
 }
 
+func entryFieldError(w http.ResponseWriter, r *http.Request, err error) {
+	if repeated, ok := errors.AsType[*activitytime.RepeatedTime](err); ok && r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Retarget", "#activity-choice")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		if err := pages.ActivityChoice(repeated, nil).Render(r.Context(), w); err != nil {
+			slog.Warn("response render stopped", "error", err)
+		}
+		return
+	}
+	formError(w, err.Error())
+}
+
 // Create handles creating a new entry
 func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -63,7 +77,7 @@ func (h *EntryHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	fields, err := parseEntryFields(r.Form, h.loc)
 	if err != nil {
-		formError(w, err.Error())
+		entryFieldError(w, r, err)
 		return
 	}
 
@@ -175,7 +189,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	input, err := parseEntryFields(r.Form, h.loc)
 	if err != nil {
-		formError(w, err.Error())
+		entryFieldError(w, r, err)
 		return
 	}
 
