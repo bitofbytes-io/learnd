@@ -66,3 +66,25 @@ func TestEntryRowTagLinksToTagFilter(t *testing.T) {
 		t.Fatalf("row missing tag filter link %s: %s", want, b.String())
 	}
 }
+
+func TestBackfillPollsOnlyDuringProcessing(t *testing.T) {
+	view := ui.EntryView{
+		Entry:          model.Entry{EnrichmentBackfill: true, SummaryBackfill: true, EnrichmentStatus: model.StatusPending, SummaryStatus: model.StatusPending},
+		SummaryEnabled: true,
+	}
+	if needsPolling(view) {
+		t.Error("queued fetch polled")
+	}
+	view.EnrichmentStatus = model.StatusProcessing
+	if !needsPolling(view) {
+		t.Error("active fetch did not poll")
+	}
+	view.EnrichmentStatus = model.StatusOK
+	if needsPolling(view) {
+		t.Error("queued summary polled")
+	}
+	view.SummaryStatus = model.StatusProcessing
+	if !needsPolling(view) {
+		t.Error("active summary did not poll")
+	}
+}

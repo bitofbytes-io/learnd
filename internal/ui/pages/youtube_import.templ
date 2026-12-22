@@ -26,14 +26,14 @@ type YouTubeImportResult struct {
 	Location *time.Location
 }
 
-templ YouTubeImportPage(result *YouTubeImportResult, msg string) {
+templ YouTubeImportPage(result *YouTubeImportResult, msg string, backfill YouTubeBackfillView) {
 	@layout.Base("Import YouTube watch history - learnd") {
 		@components.CaptureHeader()
 		<main class="max-w-4xl mx-auto px-4 py-8" hx-history="false">
 			<div class="card p-6 md:p-8">
 				<h1 class="font-display text-xl font-semibold mb-4">Import YouTube watch history</h1>
-				<p class="mb-4">Unzip your Google Takeout export and select <strong>watch-history.html</strong> (up to 32 MiB). Preview first; nothing is saved until you choose Import entries.</p>
-				<p class="mb-4 text-sm">Learnd preserves each recorded watch time and skips exact repeats. Takeout doesn’t say how long you watched, so time spent stays blank. Learnd doesn’t send your imported history to external services.</p>
+				<p class="mb-4">Unzip your Google Takeout export and select <strong>watch-history.html</strong> (up to 32 MiB). Preview the file, then choose Import entries to save it.</p>
+				<p class="mb-4 text-sm">Learnd preserves each recorded watch time and skips exact repeats. Takeout doesn’t say how long you watched, so time spent stays blank. Importing keeps your history private. You can request video details separately below.</p>
 				<form
 					method="post" action="/imports/youtube" enctype="multipart/form-data"
 					hx-boost="false" hx-post="/imports/youtube" hx-encoding="multipart/form-data"
@@ -49,6 +49,7 @@ templ YouTubeImportPage(result *YouTubeImportResult, msg string) {
 					</div>
 				</form>
 			</div>
+			@YouTubeBackfillPanel(backfill)
 			<a href="/" class="inline-block mt-4 text-sm hover:underline">Back to Capture</a>
 		</main>
 	}

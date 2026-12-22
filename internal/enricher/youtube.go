@@ -17,6 +17,9 @@ import (
 
 const youtubeVideosEndpoint = "https://www.googleapis.com/youtube/v3/videos"
 
+// ErrYouTubeLimited also covers requests denied by the API key or quota.
+var ErrYouTubeLimited = errors.New("YouTube request limit or access restriction")
+
 // YouTubeEnricher extracts metadata from YouTube videos using the Data API v3
 type YouTubeEnricher struct {
 	apiKey   string
@@ -73,6 +76,9 @@ func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("YouTube API error: %d: %w", resp.StatusCode, ErrYouTubeLimited)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("YouTube API error: %d", resp.StatusCode)
 	}

@@ -7,21 +7,28 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // The Alpine image has no zoneinfo; embed it for APP_TIMEZONE.
+
+	"github.com/drywaters/learnd/internal/model"
 )
 
 // Config holds all application configuration
 type Config struct {
-	Port          string
-	DatabaseURL   string
-	APIToken      string
-	GeminiAPIKey  string
-	GeminiModel   string
-	YouTubeAPIKey string
-	LogLevel      string
-	MetricsAddr   string
-	SecureCookies bool
+	Port                    string
+	DatabaseURL             string
+	APIToken                string
+	GeminiAPIKey            string
+	GeminiModel             string
+	YouTubeAPIKey           string
+	YouTubeBackfillInterval time.Duration
+	LogLevel                string
+	MetricsAddr             string
+	SecureCookies           bool
 	// Location decides which calendar day an entry falls on in reports.
 	Location *time.Location
+}
+
+func (c *Config) YouTubeBackfill(summaryEnabled bool) model.YouTubeBackfill {
+	return model.YouTubeBackfill{YouTube: c.YouTubeAPIKey != "", Gemini: summaryEnabled, Interval: c.YouTubeBackfillInterval}
 }
 
 // Load reads configuration from environment variables.
@@ -48,6 +55,13 @@ func Load() (*Config, error) {
 	}
 	if cfg.YouTubeAPIKey, err = getEnvOrFile("YOUTUBE_API_KEY", "/run/secrets/learnd_youtube_api_key"); err != nil {
 		return nil, err
+	}
+	interval, err := getEnv("YOUTUBE_BACKFILL_INTERVAL", model.MinBackfillInterval.String())
+	if err != nil {
+		return nil, err
+	}
+	if cfg.YouTubeBackfillInterval, err = time.ParseDuration(interval); err != nil || cfg.YouTubeBackfillInterval < model.MinBackfillInterval {
+		return nil, fmt.Errorf("YOUTUBE_BACKFILL_INTERVAL must be a duration of at least %s", model.MinBackfillInterval)
 	}
 	if cfg.LogLevel, err = getEnv("LOG_LEVEL", "info"); err != nil {
 		return nil, err

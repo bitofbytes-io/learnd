@@ -82,9 +82,11 @@ func (s *Server) Router() http.Handler {
 		entryHandler.RegisterRoutes(r)
 
 		// YouTube Takeout uploads come through the same authenticated routes.
-		importHandler := handler.NewYouTubeImportHandler(s.entryRepo, s.cfg.APIToken, s.cfg.Location)
+		importHandler := handler.NewYouTubeImportHandler(s.entryRepo, s.cfg.APIToken, s.cfg.Location, s.cfg.YouTubeBackfill(s.summaryEnabled))
 		r.Get("/imports/youtube", importHandler.Page)
 		r.Post("/imports/youtube", importHandler.Submit)
+		r.Get("/imports/youtube/backfill", importHandler.BackfillStatus)
+		r.Post("/imports/youtube/backfill", importHandler.Backfill)
 
 		// Report handler
 		reportHandler := handler.NewReportHandler(s.entryRepo, s.cfg.Location)

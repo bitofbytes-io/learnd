@@ -55,6 +55,10 @@ type Entry struct {
 	RuntimeSeconds *int
 	MetadataJSON   []byte
 
+	// Backfill jobs wait for a shared provider slot before processing.
+	EnrichmentBackfill bool
+	SummaryBackfill    bool
+
 	// Enrichment status
 	EnrichmentStatus ProcessingStatus
 	EnrichmentError  *string

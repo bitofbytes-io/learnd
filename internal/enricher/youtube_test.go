@@ -2,6 +2,7 @@ package enricher
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,6 +80,7 @@ func TestYouTubeEnrichAPIErrors(t *testing.T) {
 		body    string
 		wantErr string
 	}{
+		{"rate limited", http.StatusTooManyRequests, `{}`, "YouTube API error: 429"},
 		{"quota exceeded", http.StatusForbidden, `{"error":{"message":"quota"}}`, "YouTube API error: 403"},
 		{"server error", http.StatusInternalServerError, ``, "YouTube API error: 500"},
 		{"video not found", http.StatusOK, `{"items":[]}`, "video not found"},
@@ -98,6 +100,10 @@ func TestYouTubeEnrichAPIErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("Enrich() error = %q, want %q", err, tt.wantErr)
+			}
+			limited := tt.status == http.StatusForbidden || tt.status == http.StatusTooManyRequests
+			if errors.Is(err, ErrYouTubeLimited) != limited {
+				t.Errorf("rate limit classification for %d: %v", tt.status, err)
 			}
 			if strings.Contains(err.Error(), "secret-youtube-key") {
 				t.Fatalf("Enrich() error leaks API key: %q", err)

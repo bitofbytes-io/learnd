@@ -40,8 +40,9 @@ templ CapturePage(entries []ui.EntryView, pagination ui.PaginationView, filter u
 			@components.CaptureHeader()
 
 			<main class="max-w-4xl mx-auto px-4 py-8">
-				<div class="mb-4 text-right">
+				<div class="mb-4 flex flex-wrap justify-end gap-x-4 gap-y-1">
 					<a href="/imports/youtube" hx-boost="false" class="text-sm hover:underline" style="color: var(--color-accent);">Import YouTube watch history</a>
+					<a href="/imports/youtube#youtube-backfill" hx-boost="false" class="text-sm hover:underline" style="color: var(--color-accent);">Fill missing YouTube details</a>
 				</div>
 				<!-- Capture Form -->
 				<div class="card p-6 md:p-8 mb-8">
