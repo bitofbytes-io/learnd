@@ -32,14 +32,16 @@ func backfillTargets(ctx context.Context, tx pgx.Tx, opts model.YouTubeBackfill,
         WHERE source_type = 'youtube'
           AND enrichment_status IN ('ok','skipped','failed')
           AND summary_status IN ('ok','skipped','failed','pending')
-          AND (summary_status <> 'pending' OR enrichment_status <> 'ok')
+          -- With Gemini disabled, a pending summary cannot run. Leave it
+          -- pending while allowing a missing description to be fetched.
+          AND (NOT $1::boolean OR summary_status <> 'pending' OR enrichment_status <> 'ok')
           AND (btrim(COALESCE(description, ''), E' \t\r\n') = ''
                OR btrim(COALESCE(summary_text, ''), E' \t\r\n') = '')
           AND NOT summary_force_refresh`
 	if lock {
 		query += " ORDER BY id FOR UPDATE"
 	}
-	rows, err := tx.Query(ctx, query)
+	rows, err := tx.Query(ctx, query, opts.Gemini)
 	if err != nil {
 		return targets, err
 	}

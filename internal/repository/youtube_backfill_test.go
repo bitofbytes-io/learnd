@@ -198,3 +198,38 @@ func TestYouTubeBackfillSharedGateAndSnapshot(t *testing.T) {
 		t.Fatalf("failed enrichment left blocked work: %+v %v", got, err)
 	}
 }
+
+func TestYouTubeBackfillFetchesDescriptionWhileGeminiDisabled(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	repo := NewEntryRepository(pool)
+	var id uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO entries (source_url, normalized_url, source_type, title, enrichment_status)
+        VALUES ($1, $1, 'youtube', 'Saved title', 'ok') RETURNING id`, "https://youtu.be/TestVideo_1").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	opts := model.YouTubeBackfill{YouTube: true, Gemini: true}
+	preview, err := repo.YouTubeBackfillStatus(ctx, opts)
+	if err != nil || preview.Fetches != 0 || preview.Summaries != 0 {
+		t.Fatalf("eligible regular summary should be left alone: %+v %v", preview, err)
+	}
+	opts.Gemini = false
+	preview, err = repo.YouTubeBackfillStatus(ctx, opts)
+	if err != nil || preview.Fetches != 1 || preview.Summaries != 0 {
+		t.Fatalf("expected only a YouTube lookup: %+v %v", preview, err)
+	}
+	if err := repo.StartYouTubeBackfill(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	kind, claim, err := repo.ClaimYouTubeBackfill(ctx, opts)
+	if err != nil || claim == nil || kind != EnrichmentJob || claim.Entry.ID != id {
+		t.Fatalf("missing fetch: %+v %v", claim, err)
+	}
+	if err := repo.CompleteEnrichment(ctx, claim, &EnrichmentResult{Description: "Video description"}); err != nil {
+		t.Fatal(err)
+	}
+	e := testdb.RequireEntry(t, repo, id)
+	if e.SummaryStatus != model.StatusPending || e.Description == nil || *e.Description != "Video description" {
+		t.Fatalf("expected saved description with regular summary still pending: %+v", e)
+	}
+}
