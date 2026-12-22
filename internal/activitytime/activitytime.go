@@ -7,7 +7,20 @@ import (
 	"time"
 )
 
-const localDateTime = "2006-01-02T15:04:05"
+const (
+	localMinute   = "2006-01-02T15:04"
+	localDateTime = localMinute + ":05"
+)
+
+// RepeatedTime lets the form offer the two occurrences in chronological order.
+type RepeatedTime struct {
+	Instants [2]time.Time
+}
+
+func (r *RepeatedTime) Error() string {
+	return "that local time occurs twice; enter its UTC offset (" +
+		r.Instants[0].Format("-07:00") + " or " + r.Instants[1].Format("-07:00") + ")"
+}
 
 // Parse accepts an RFC3339 instant or a browser datetime-local value in loc.
 // For repeated wall times, an explicit UTC offset must match one of the zone's
@@ -29,7 +42,7 @@ func Parse(raw, offset string, loc *time.Location) (*time.Time, error) {
 			return nil, errors.New("invalid UTC offset")
 		}
 	}
-	if len(raw) == len("2006-01-02T15:04") {
+	if len(raw) == len(localMinute) {
 		raw += ":00"
 	}
 	wall, err := time.Parse(localDateTime, raw)
@@ -51,9 +64,8 @@ func Parse(raw, offset string, loc *time.Location) (*time.Time, error) {
 		}
 		return nil, errors.New("that UTC offset does not match the local time in " + loc.String())
 	}
-	if len(matches) > 1 {
-		return nil, errors.New("that local time occurs twice; enter its UTC offset (" +
-			matches[0].In(loc).Format("-07:00") + " or " + matches[1].In(loc).Format("-07:00") + ")")
+	if repeated := repeatedTime(matches, loc); repeated != nil {
+		return nil, repeated
 	}
 	return new(matches[0]), nil
 }
@@ -91,17 +103,20 @@ func possibleInstants(wall time.Time, loc *time.Location) []time.Time {
 	return matches
 }
 
-// FormatInput returns an app-local form value and the offset only when needed
-// to preserve which occurrence of a repeated wall time was selected.
-func FormatInput(value *time.Time, loc *time.Location) (string, string) {
+func repeatedTime(matches []time.Time, loc *time.Location) *RepeatedTime {
+	if len(matches) < 2 {
+		return nil
+	}
+	return &RepeatedTime{Instants: [2]time.Time{matches[0].In(loc), matches[1].In(loc)}}
+}
+
+// FormatInput displays only minutes. The editor omits untouched fields so
+// imported seconds and fractional seconds survive unrelated changes.
+func FormatInput(value *time.Time, loc *time.Location) (string, *RepeatedTime) {
 	if value == nil {
-		return "", ""
+		return "", nil
 	}
-	local := value.In(loc)
-	input := local.Format(localDateTime)
-	wall, _ := time.Parse(localDateTime, input)
-	if len(possibleInstants(wall, loc)) > 1 {
-		return input, local.Format("-07:00")
-	}
-	return input, ""
+	input := value.In(loc).Format(localMinute)
+	wall, _ := time.Parse(localMinute, input)
+	return input, repeatedTime(possibleInstants(wall, loc), loc)
 }

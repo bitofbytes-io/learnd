@@ -1,14 +1,9 @@
 package pages
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -26,6 +21,7 @@ func TestEditPage(t *testing.T) {
 		Entry: model.Entry{
 			ID:               id,
 			CreatedAt:        time.Date(2025, time.March, 4, 10, 0, 0, 0, time.UTC),
+			OccurredAt:       new(time.Date(2025, time.March, 3, 16, 30, 45, 123456000, time.UTC)),
 			SourceURL:        "https://example.test/articles/go",
 			Domain:           new("example.test"),
 			Tag:              new("go-lang"),
@@ -72,6 +68,9 @@ func TestEditPage(t *testing.T) {
 				`hx-post="/api/entries/` + id.String() + `/refresh-summary"`,
 				`<a href="https://example.test/articles/go" target="_blank" rel="noopener noreferrer"`,
 				"Mar 4, 2025",
+				"Mar 3, 2025, 4:30 PM",
+				`value="2025-03-03T16:30"`,
+				"Use saved date",
 				"example.test</span>",
 				`id="tag" name="tag" value="go-lang"`,
 				`list="tag-suggestions"`,
@@ -90,7 +89,7 @@ func TestEditPage(t *testing.T) {
 				"Re-fetch",
 				"Re-summarize",
 			},
-			absent: []string{`<option value="youtube" selected`, `<option value="other" selected`},
+			absent: []string{`<option value="youtube" selected`, `<option value="other" selected`, `name="occurred_at_offset"`, `step="1"`},
 		},
 		{
 			name:     "entry without optional fields",
@@ -98,6 +97,7 @@ func TestEditPage(t *testing.T) {
 			returnTo: "/",
 			want: []string{
 				`data-return-to="/"`,
+				"Set activity date",
 				`id="tag" name="tag" value=""`,
 				`id="time_spent" name="time_spent" value=""`,
 				`id="quantity" name="quantity" value=""`,
@@ -124,14 +124,25 @@ func TestEditPage(t *testing.T) {
 	}
 }
 
-func TestEditPageSubmitsOnlyChanges(t *testing.T) {
-	if _, err := exec.LookPath("google-chrome"); err != nil {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			t.Fatal(err)
-		}
-		t.Skip("install google-chrome to test edit form submissions")
+func TestActivityChoiceWithHistoricalOffset(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
 	}
+	// Paris rolled back from +00:09:21 to UTC. The first local 23:55
+	// started at 23:45:39 UTC.
+	first := time.Date(1911, 3, 10, 23, 45, 55, 0, time.UTC)
+	body := renderPage(t, activityTimeField(&first, loc))
+	assertRendered(t, body, []string{`value="1911-03-10T23:55"`, `value="+00:09" checked`}, []string{`value="+00:00" checked`})
+}
 
+func TestEditPageSubmitsOnlyChanges(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second occurrence of 1:30 AM, with precision hidden by the picker.
+	occurred := time.Date(2026, 11, 1, 6, 30, 45, 123456000, time.UTC)
 	const original = "First line\nSecond line"
 	tests := []struct {
 		name  string
@@ -142,11 +153,17 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 		{"reverted", []map[string]string{{"summary": "draft", "title": "draft"}, {"summary": original, "title": ""}}, url.Values{}},
 		{"cleared", []map[string]string{{"description": "", "summary": ""}}, url.Values{"description": {""}, "summary": {""}}},
 		{"replaced", []map[string]string{{"summary": "New & improved", "title": "Title", "source_type": "article"}}, url.Values{"summary": {"New & improved"}, "title": {"Title"}, "source_type": {"article"}}},
-		{"changed activity", []map[string]string{{"occurred_at": "2025-01-01T10:12"}}, url.Values{"occurred_at": {"2025-01-01T10:12"}, "occurred_at_offset": {""}}},
+		{"changed activity", []map[string]string{{"occurred_at": "2025-01-01T10:12"}}, url.Values{"occurred_at": {"2025-01-01T10:12"}}},
+		{"cleared activity", []map[string]string{{"occurred_at": ""}}, url.Values{"occurred_at": {""}}},
+		{"reverted activity", []map[string]string{{"occurred_at": "2026-12-16T11:00"}, {"occurred_at": "2026-11-01T01:30"}}, url.Values{}},
+		{"changed occurrence", []map[string]string{{"occurred_at_offset": "-04:00"}}, url.Values{"occurred_at": {"2026-11-01T01:30"}, "occurred_at_offset": {"-04:00"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry := ui.EntryView{Entry: model.Entry{ID: uuid.New(), SummaryText: new(original), Description: new("Old"), SourceType: model.SourceTypeOther, OccurredAt: new(time.Unix(1234567890, 123456000))}}
+			entry := ui.EntryView{Location: loc, Entry: model.Entry{
+				ID: uuid.New(), SummaryText: new(original), Description: new("Old"),
+				SourceType: model.SourceTypeOther, OccurredAt: &occurred,
+			}}
 			// Keep the success redirect on the same page.
 			page := renderPage(t, EditPage(entry, "#done", nil))
 			edits, err := json.Marshal(tt.edits)
@@ -161,7 +178,10 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 						for (const [name, value] of Object.entries(changes)) {
 							const field = form.elements[name];
 							field.value = value;
-							field.dispatchEvent(new Event("input", {bubbles: true}));
+							// Radio groups expose a RadioNodeList, not a single input.
+							if (field instanceof HTMLElement) {
+								field.dispatchEvent(new Event("input", {bubbles: true}));
+							}
 						}
 					}
 					form.requestSubmit();
@@ -169,16 +189,7 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 			</script></body>`, 1)
 
 			var puts atomic.Int32
-			mux := http.NewServeMux()
-			mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-				// Keep the page from fetching external fonts.
-				w.Header().Set("Content-Security-Policy", "connect-src 'self'; style-src 'self' 'unsafe-inline'")
-				_, _ = io.WriteString(w, page)
-			})
-			mux.HandleFunc("GET /static/htmx.min.js", func(w http.ResponseWriter, r *http.Request) {
-				http.ServeFile(w, r, "../../../static/htmx.min.js")
-			})
-			mux.HandleFunc("PUT /api/entries/"+entry.ID.String(), func(w http.ResponseWriter, r *http.Request) {
+			visitInChrome(t, page, "PUT /api/entries/"+entry.ID.String(), func(w http.ResponseWriter, r *http.Request) {
 				puts.Add(1)
 				if err := r.ParseForm(); err != nil {
 					t.Error(err)
@@ -188,26 +199,9 @@ func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 				}
 				w.WriteHeader(http.StatusNoContent)
 			})
-			server := httptest.NewServer(mux)
-			defer server.Close()
-			visitInChrome(t, server.URL)
 			if got := puts.Load(); got != 1 {
 				t.Errorf("received %d edit PUTs, want 1", got)
 			}
 		})
-	}
-}
-
-func visitInChrome(t *testing.T, url string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	// Give HTMX time to finish its asynchronous PUT before Chrome dumps the DOM and exits.
-	cmd := exec.CommandContext(ctx, "google-chrome", // #nosec G204 -- only the local httptest server URL varies.
-		"--headless", "--dump-dom", "--virtual-time-budget=5000", "--disable-background-networking", url)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("headless Chrome: %v\n%s", err, stderr.String())
 	}
 }

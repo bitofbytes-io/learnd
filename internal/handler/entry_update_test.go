@@ -7,8 +7,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drywaters/learnd/internal/model"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -103,5 +105,45 @@ func TestRejectInvalidEntryFields(t *testing.T) {
 				t.Errorf("%s invalid %s: %s", req.Method, tt.name, rec.Body.String())
 			}
 		}
+	}
+}
+
+func TestRepeatedActivityTimeChoice(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock := &mockEntryRepo{entry: createTestEntry(uuid.New())}
+	router := chi.NewRouter()
+	NewEntryHandler(mock, false, loc).RegisterRoutes(router)
+	form := url.Values{"url": {"https://example.test"}, "occurred_at": {"2026-11-01T01:30"}}
+	for _, req := range []*http.Request{
+		entryFormRequest(http.MethodPost, "/api/entries", form),
+		entryFormRequest(http.MethodPut, "/api/entries/"+mock.entry.ID.String(), form),
+	} {
+		req.Header.Set("HX-Request", "true")
+		rec := serveEntry(t, router, req, http.StatusUnprocessableEntity)
+		if mock.createInput != nil || mock.updateInput != nil || rec.Header().Get("HX-Retarget") != "#activity-choice" {
+			t.Fatalf("%s should ask which occurrence before saving", req.Method)
+		}
+		for _, want := range []string{`name="occurred_at_offset" value="-04:00"`, `name="occurred_at_offset" value="-05:00"`, "First (EDT)", "Second (EST)"} {
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("missing %q in %s", want, rec.Body.String())
+			}
+		}
+	}
+	// A form opened before the upgrade still sends the manual offset field.
+	form.Set("occurred_at_offset", "")
+	legacy := entryFormRequest(http.MethodPost, "/api/entries", form)
+	legacy.Header.Set("HX-Request", "true")
+	rec := serveEntry(t, router, legacy, http.StatusUnprocessableEntity)
+	if rec.Header().Get("HX-Retarget") != "#form-error" || !strings.Contains(rec.Body.String(), "UTC offset") {
+		t.Errorf("legacy form cannot display the prompt: %s", rec.Body.String())
+	}
+
+	form.Set("occurred_at_offset", "-05:00")
+	serveEntry(t, router, entryFormRequest(http.MethodPost, "/api/entries", form), http.StatusOK)
+	if got := mock.createInput.OccurredAt; got == nil || !got.Equal(time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC)) {
+		t.Errorf("second occurrence saved as %v", got)
 	}
 }

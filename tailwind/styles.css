@@ -88,6 +88,34 @@
 		display: none !important;
 	}
 
+	.activity-date {
+		color: var(--color-ink-light);
+	}
+
+	.activity-date summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.activity-date summary:hover,
+	.activity-date[open] summary {
+		color: var(--color-accent);
+	}
+
+	.activity-date input {
+		color: var(--color-ink);
+		accent-color: var(--color-accent);
+	}
+
+	.input-field[type="number"] {
+		appearance: textfield;
+	}
+
+	.input-field[type="number"]::-webkit-inner-spin-button,
+	.input-field[type="number"]::-webkit-outer-spin-button {
+		appearance: none;
+		margin: 0;
+	}
+
 	.input-url {
 		font-family: var(--font-mono);
 		font-size: 1.125rem;

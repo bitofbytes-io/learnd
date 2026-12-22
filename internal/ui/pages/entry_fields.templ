@@ -41,12 +41,13 @@ templ tagInput(value *string, tags []string, compact bool) {
 }
 
 templ timeAndQuantity(seconds, quantity *int) {
-	<div class="sm:w-32">
+	<div class="min-w-0">
 		<label for="time_spent" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
-			Time (min)
+			Time spent (min)
 		</label>
 		<input
 			type="number"
+			inputmode="numeric"
 			id="time_spent"
 			name="time_spent"
 			value={ formatTimeSpentMinutes(seconds) }
@@ -55,12 +56,13 @@ templ timeAndQuantity(seconds, quantity *int) {
 			min="1"
 		/>
 	</div>
-	<div class="sm:w-32">
+	<div class="min-w-0">
 		<label for="quantity" class="block text-xs font-medium mb-1.5" style="color: var(--color-ink-lighter);">
 			Quantity
 		</label>
 		<input
 			type="number"
+			inputmode="numeric"
 			id="quantity"
 			name="quantity"
 			value={ formatQuantity(quantity) }
