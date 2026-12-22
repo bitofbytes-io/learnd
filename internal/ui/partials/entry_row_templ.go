@@ -22,13 +22,13 @@ import (
 
 func needsPolling(entry ui.EntryView) bool {
 	// A large import can wait hours. Only poll individual rows once claimed.
-	if entry.EnrichmentStatus == model.StatusPending && !entry.EnrichmentBackfill || entry.EnrichmentStatus == model.StatusProcessing {
+	if entry.EnrichmentStatus == model.StatusPending || entry.EnrichmentStatus == model.StatusProcessing || entry.EnrichmentStatus == model.StatusBackfillProcessing {
 		return true
 	}
 	// Summaries are only claimed after successful enrichment and only when a
 	// summarizer is configured; otherwise they stay pending indefinitely.
 	return entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK &&
-		(entry.SummaryStatus == model.StatusPending && !entry.SummaryBackfill || entry.SummaryStatus == model.StatusProcessing)
+		(entry.SummaryStatus == model.StatusPending || entry.SummaryStatus == model.StatusProcessing || entry.SummaryStatus == model.StatusBackfillProcessing)
 }
 
 func editURL(entry ui.EntryView) string {
@@ -616,7 +616,7 @@ func enrichmentStatus(entry ui.EntryView) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		switch entry.EnrichmentStatus {
-		case model.StatusPending:
+		case model.StatusPending, model.StatusBackfillPending:
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, "<span class=\"status-pending\" title=\"Enrichment pending\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -629,7 +629,7 @@ func enrichmentStatus(entry ui.EntryView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case model.StatusProcessing:
+		case model.StatusProcessing, model.StatusBackfillProcessing:
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "<span class=\"status-pending animate-spin\" title=\"Enriching...\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -705,7 +705,7 @@ func summaryStatus(entry ui.EntryView) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		if entry.EnrichmentStatus == model.StatusOK && (entry.SummaryEnabled || entry.SummaryStatus == model.StatusFailed) {
 			switch entry.SummaryStatus {
-			case model.StatusPending:
+			case model.StatusPending, model.StatusBackfillPending:
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<span class=\"status-pending opacity-50\" title=\"Summary pending\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -718,7 +718,7 @@ func summaryStatus(entry ui.EntryView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-			case model.StatusProcessing:
+			case model.StatusProcessing, model.StatusBackfillProcessing:
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "<span class=\"status-pending animate-spin opacity-50\" title=\"Summarizing...\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

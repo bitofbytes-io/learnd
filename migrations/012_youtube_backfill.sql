@@ -1,14 +1,9 @@
 -- +goose Up
--- Keep the two stages independently cancellable by the existing editor.
-ALTER TABLE entries
-    ADD COLUMN enrichment_backfill BOOLEAN NOT NULL DEFAULT FALSE,
-    ADD COLUMN summary_backfill BOOLEAN NOT NULL DEFAULT FALSE;
-
--- An ordinary capture should not have to scan the entire imported backlog.
-CREATE INDEX idx_entries_enrichment_queue ON entries (enrichment_backfill, created_at, id)
-    WHERE enrichment_status IN ('pending', 'processing');
-CREATE INDEX idx_entries_summary_queue ON entries (summary_backfill, created_at, id)
-    WHERE summary_status IN ('pending', 'processing') AND enrichment_status = 'ok';
+-- These jobs stay outside the ordinary queue, including for older workers.
+CREATE INDEX idx_entries_enrichment_backfill ON entries (created_at, id)
+    WHERE enrichment_status IN ('backfill_pending', 'backfill_processing');
+CREATE INDEX idx_entries_summary_backfill ON entries (created_at, id)
+    WHERE summary_status IN ('backfill_pending', 'backfill_processing') AND enrichment_status = 'ok';
 
 -- One gate for all replicas and both providers. Starting or resuming a run
 -- never resets the deadline left by the previous claim.
@@ -23,4 +18,5 @@ INSERT INTO youtube_backfill DEFAULT VALUES;
 
 -- +goose Down
 DROP TABLE youtube_backfill;
-ALTER TABLE entries DROP COLUMN summary_backfill, DROP COLUMN enrichment_backfill;
+DROP INDEX idx_entries_summary_backfill;
+DROP INDEX idx_entries_enrichment_backfill;

@@ -95,7 +95,7 @@ func TestBackfillTakeoutThroughWorker(t *testing.T) {
 	for i, e := range entries {
 		if e.OccurredAt == nil || !e.OccurredAt.Equal(events[1-i].OccurredAt) || e.TimeSpentSeconds != nil ||
 			e.RuntimeSeconds == nil || *e.RuntimeSeconds != 345 || e.Description == nil || *e.Description != "Fresh description" ||
-			e.SummaryText == nil || *e.SummaryText != "Fresh summary" || e.EnrichmentBackfill || e.SummaryBackfill {
+			e.SummaryText == nil || *e.SummaryText != "Fresh summary" || e.EnrichmentStatus != model.StatusOK || e.SummaryStatus != model.StatusOK {
 			t.Fatalf("wrong entry %+v", e)
 		}
 	}
@@ -135,7 +135,7 @@ func TestBackfillProvidersEnabledSeparately(t *testing.T) {
 	for {
 		entry := testdb.RequireEntry(t, repo, id)
 		if entry.EnrichmentStatus == model.StatusOK {
-			if entry.SummaryStatus != model.StatusSkipped || entry.SummaryBackfill {
+			if entry.SummaryStatus != model.StatusSkipped {
 				t.Fatalf("summary queued while disabled: %+v", entry)
 			}
 			break
@@ -151,6 +151,9 @@ func TestBackfillProvidersEnabledSeparately(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, "UPDATE youtube_backfill SET next_at = NOW()"); err != nil {
 		t.Fatal(err)
+	}
+	if status, err := repo.YouTubeBackfillStatus(ctx, fetch); err != nil || !status.Waiting || status.Remaining != 1 {
+		t.Fatalf("missing provider should leave work waiting: %+v, %v", status, err)
 	}
 	provider := fakeSummarizer{call: func(_ context.Context, in summarizer.Input) (*model.Summary, error) {
 		if in.Description != "Saved description" {

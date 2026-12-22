@@ -83,6 +83,8 @@ On Capture, open **Fill missing YouTube details** to see how many lookups and su
 
 The backfill starts at most one step every 20 seconds by default, shared by all replicas. A lookup and a summary are separate steps. Set `YOUTUBE_BACKFILL_INTERVAL` consistently on all replicas to slow it down. Regular captures and manual retries run independently and can use the same provider quotas. A backfill HTTP 429 or 403 pauses the run with the entry still queued. Check your quota or API access before choosing **Resume**.
 
+If a provider becomes unavailable, work that needs it stays queued. Restore the provider to finish the run before starting another one.
+
 For deployment and rollback, follow the [worker rollout guide](docs/worker-rollout.md).
 
 ## Retrying failed jobs

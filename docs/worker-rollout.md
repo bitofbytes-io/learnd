@@ -26,24 +26,9 @@ claim tokens prevent a stale response from overwriting a newer claim.
 
 ## YouTube backfill rollout
 
-Migration 012 adds two queue flags, indexes and a shared pacing record. Stop all previous workers before starting this version. Confirm that all replicas run the new image before starting a backfill. Older workers treat queued backfill entries as ordinary pending jobs and ignore pauses and pacing.
+Migration 012 adds queue indexes and a shared pacing record. Stop previous workers before starting the new image. Confirm all replicas run the new version before starting a backfill.
 
-Before rolling back to a version without the backfill feature, stop all workers. If migration 012 is installed, cancel any outstanding backfill stages with the following transaction. This leaves completed fields and explicit refreshes intact. Keep the migration installed. After returning to the new image, use **Fill missing YouTube details** to pick up remaining gaps.
-
-```sql
-BEGIN;
-UPDATE entries SET
-    enrichment_status = CASE WHEN enrichment_backfill THEN 'skipped' ELSE enrichment_status END,
-    enrichment_claim_token = CASE WHEN enrichment_backfill THEN NULL ELSE enrichment_claim_token END,
-    enrichment_lease_expires_at = CASE WHEN enrichment_backfill THEN NULL ELSE enrichment_lease_expires_at END,
-    summary_status = CASE WHEN summary_backfill AND NOT summary_force_refresh THEN 'skipped' ELSE summary_status END,
-    summary_claim_token = CASE WHEN summary_backfill AND NOT summary_force_refresh THEN NULL ELSE summary_claim_token END,
-    summary_lease_expires_at = CASE WHEN summary_backfill AND NOT summary_force_refresh THEN NULL ELSE summary_lease_expires_at END,
-    enrichment_backfill = FALSE, summary_backfill = FALSE
-WHERE enrichment_backfill OR summary_backfill;
-UPDATE youtube_backfill SET total = 0, paused = TRUE, limited = FALSE;
-COMMIT;
-```
+For rollback, stop the new workers and leave migrations 008 and 012 installed. Older workers ignore the dedicated `backfill_pending` and `backfill_processing` statuses. Backfill jobs wait until the new version returns and any outstanding leases expire. The existing refresh procedure below still applies.
 
 ## Rollback and returning to the fixed image
 

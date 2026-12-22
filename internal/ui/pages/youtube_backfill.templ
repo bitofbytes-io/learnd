@@ -26,7 +26,7 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 		class="card p-6 md:p-8 mt-6 space-y-4 text-sm"
 		hx-get="/imports/youtube/backfill"
 		hx-swap="outerHTML"
-		if s.Remaining > 0 && !s.Paused {
+		if s.Remaining > 0 && !s.Paused && !s.Waiting {
 			hx-trigger="every 15s, youtubeImported from:body"
 		} else {
 			hx-trigger="youtubeImported from:body"
@@ -43,6 +43,8 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 					<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
 						if s.Paused {
 							<strong>Paused</strong>
+						} else if s.Waiting {
+							<strong>Waiting for video details or a provider</strong>
 						} else {
 							<strong>Running in the background</strong>
 						}
@@ -54,6 +56,8 @@ templ YouTubeBackfillPanel(view YouTubeBackfillView) {
 					<p role="alert">YouTube or Gemini denied a request. Check your quota and API access before resuming. The entry is still queued.</p>
 				} else if s.Paused {
 					<p>Any request already in progress can finish. Resume when you’re ready.</p>
+				} else if s.Waiting {
+					<p>Work resumes automatically once the required providers and metadata are available. Refresh this page to check progress.</p>
 				} else {
 					<p>You can close this page. Learnd waits at least { view.Options.Delay().String() } between steps.</p>
 				}

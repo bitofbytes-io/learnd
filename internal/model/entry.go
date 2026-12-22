@@ -22,11 +22,14 @@ const (
 type ProcessingStatus string
 
 const (
-	StatusPending    ProcessingStatus = "pending"
-	StatusProcessing ProcessingStatus = "processing"
-	StatusOK         ProcessingStatus = "ok"
-	StatusFailed     ProcessingStatus = "failed"
-	StatusSkipped    ProcessingStatus = "skipped"
+	// Dedicated statuses keep older workers from claiming paced jobs.
+	StatusBackfillPending    ProcessingStatus = "backfill_pending"
+	StatusBackfillProcessing ProcessingStatus = "backfill_processing"
+	StatusPending            ProcessingStatus = "pending"
+	StatusProcessing         ProcessingStatus = "processing"
+	StatusOK                 ProcessingStatus = "ok"
+	StatusFailed             ProcessingStatus = "failed"
+	StatusSkipped            ProcessingStatus = "skipped"
 )
 
 // Entry represents a learning log entry
@@ -54,10 +57,6 @@ type Entry struct {
 	PublishedAt    *time.Time
 	RuntimeSeconds *int
 	MetadataJSON   []byte
-
-	// Backfill jobs wait for a shared provider slot before processing.
-	EnrichmentBackfill bool
-	SummaryBackfill    bool
 
 	// Enrichment status
 	EnrichmentStatus ProcessingStatus

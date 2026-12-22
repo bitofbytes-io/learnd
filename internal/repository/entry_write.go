@@ -70,7 +70,6 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model
 		    summary_text = CASE WHEN 'summary_text' = ANY($10) THEN $8 ELSE summary_text END,
 		    source_type = COALESCE($9, source_type),
 		    occurred_at = CASE WHEN 'occurred_at' = ANY($10) THEN $11 ELSE occurred_at END,
-		    summary_backfill = CASE WHEN %[1]s THEN FALSE ELSE summary_backfill END,
 		    summary_status = CASE WHEN %[1]s THEN 'ok' ELSE summary_status END,
 		    summary_error = CASE WHEN %[1]s THEN NULL ELSE summary_error END,
 		    summary_provider = CASE WHEN %[1]s THEN NULL ELSE summary_provider END,
@@ -124,7 +123,7 @@ type EnrichmentResult struct {
 func (r *EntryRepository) ResetEnrichment(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
 	query := `
 		UPDATE entries
-		SET enrichment_backfill = FALSE, enrichment_status = 'pending', enrichment_error = NULL, enriched_at = NULL,
+		SET enrichment_status = 'pending', enrichment_error = NULL, enriched_at = NULL,
             enrichment_claim_token = NULL, enrichment_lease_expires_at = NULL
 		WHERE id = $1 RETURNING ` + entryColumns
 	entry, err := scanEntry(r.pool.QueryRow(ctx, query, id))

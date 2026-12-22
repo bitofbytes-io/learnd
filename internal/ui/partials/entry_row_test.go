@@ -69,13 +69,13 @@ func TestEntryRowTagLinksToTagFilter(t *testing.T) {
 
 func TestBackfillPollsOnlyDuringProcessing(t *testing.T) {
 	view := ui.EntryView{
-		Entry:          model.Entry{EnrichmentBackfill: true, SummaryBackfill: true, EnrichmentStatus: model.StatusPending, SummaryStatus: model.StatusPending},
+		Entry:          model.Entry{EnrichmentStatus: model.StatusBackfillPending, SummaryStatus: model.StatusBackfillPending},
 		SummaryEnabled: true,
 	}
 	if needsPolling(view) {
 		t.Error("queued fetch polled")
 	}
-	view.EnrichmentStatus = model.StatusProcessing
+	view.EnrichmentStatus = model.StatusBackfillProcessing
 	if !needsPolling(view) {
 		t.Error("active fetch did not poll")
 	}
@@ -83,7 +83,7 @@ func TestBackfillPollsOnlyDuringProcessing(t *testing.T) {
 	if needsPolling(view) {
 		t.Error("queued summary polled")
 	}
-	view.SummaryStatus = model.StatusProcessing
+	view.SummaryStatus = model.StatusBackfillProcessing
 	if !needsPolling(view) {
 		t.Error("active summary did not poll")
 	}

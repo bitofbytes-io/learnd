@@ -57,4 +57,7 @@ func TestYouTubeBackfillThroughRouter(t *testing.T) {
 	check("POST", route, "pause", true, 200, "Paused", `value="resume"`)
 	check("GET", route, "", true, 200, "Paused")
 	check("POST", route, "resume", true, 200, "Running in the background")
+	cfg.YouTubeAPIKey = ""
+	router = New(cfg, repo, pool, true).Router()
+	check("GET", route, "", true, 200, "Waiting for video details or a provider", "YouTube is disabled")
 }

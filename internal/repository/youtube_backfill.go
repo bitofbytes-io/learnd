@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const backfillWork = `enrichment_status IN ('backfill_pending','backfill_processing')
+    OR summary_status IN ('backfill_pending','backfill_processing')`
+
 type backfillCandidates struct {
 	ids                []uuid.UUID
 	fetch, summarize   []bool
@@ -28,12 +31,11 @@ func backfillTargets(ctx context.Context, tx pgx.Tx, opts model.YouTubeBackfill,
         FROM entries
         WHERE source_type = 'youtube'
           AND enrichment_status IN ('ok','skipped','failed')
-          AND summary_status <> 'processing'
+          AND summary_status IN ('ok','skipped','failed','pending')
           AND (summary_status <> 'pending' OR enrichment_status <> 'ok')
           AND (btrim(COALESCE(description, ''), E' \t\r\n') = ''
                OR btrim(COALESCE(summary_text, ''), E' \t\r\n') = '')
-          AND NOT summary_force_refresh
-          AND NOT enrichment_backfill AND NOT summary_backfill`
+          AND NOT summary_force_refresh`
 	if lock {
 		query += " ORDER BY id FOR UPDATE"
 	}
@@ -74,9 +76,15 @@ func (r *EntryRepository) YouTubeBackfillStatus(ctx context.Context, opts model.
 		return s, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	err = tx.QueryRow(ctx, `SELECT total, paused, limited,
-        (SELECT count(*) FROM entries WHERE enrichment_backfill OR summary_backfill)
-        FROM youtube_backfill`).Scan(&s.Total, &s.Paused, &s.Limited, &s.Remaining)
+	err = tx.QueryRow(ctx, `SELECT total, paused, limited, remaining, waiting
+        FROM youtube_backfill CROSS JOIN (
+            SELECT count(*) AS remaining, count(*) FILTER (WHERE
+                ($1 AND enrichment_status IN ('backfill_pending','backfill_processing')) OR
+                ($2 AND enrichment_status = 'ok' AND summary_status IN ('backfill_pending','backfill_processing'))
+            ) = 0 AS waiting
+            FROM entries WHERE `+backfillWork+`
+        ) work`, opts.YouTube, opts.Gemini).Scan(&s.Total, &s.Paused, &s.Limited, &s.Remaining, &s.Waiting)
+	s.Waiting = s.Waiting && s.Remaining > 0
 	if err != nil || s.Remaining > 0 || (!opts.YouTube && !opts.Gemini) {
 		return s, err
 	}
@@ -100,7 +108,7 @@ func (r *EntryRepository) StartYouTubeBackfill(ctx context.Context, opts model.Y
 		return err
 	}
 	var busy bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM entries WHERE enrichment_backfill OR summary_backfill)").Scan(&busy); err != nil || busy {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM entries WHERE `+backfillWork+`)`).Scan(&busy); err != nil || busy {
 		return err
 	}
 	targets, err := backfillTargets(ctx, tx, opts, true)
@@ -109,10 +117,9 @@ func (r *EntryRepository) StartYouTubeBackfill(ctx context.Context, opts model.Y
 	}
 	// Update each entry once, even if it needs both stages.
 	tag, err := tx.Exec(ctx, `UPDATE entries e SET
-        enrichment_backfill = w.do_fetch, summary_backfill = w.summarize,
-        enrichment_status = CASE WHEN w.do_fetch THEN 'pending' ELSE enrichment_status END,
+        enrichment_status = CASE WHEN w.do_fetch THEN 'backfill_pending' ELSE enrichment_status END,
         enrichment_error = CASE WHEN w.do_fetch THEN NULL ELSE enrichment_error END,
-        summary_status = CASE WHEN w.summarize THEN 'pending' ELSE summary_status END,
+        summary_status = CASE WHEN w.summarize THEN 'backfill_pending' ELSE summary_status END,
         summary_error = CASE WHEN w.summarize THEN NULL ELSE summary_error END
     FROM unnest($1::uuid[], $2::bool[], $3::bool[]) AS w(id, do_fetch, summarize)
     WHERE e.id = w.id`, targets.ids, targets.fetch, targets.summarize)
@@ -137,8 +144,8 @@ func (r *EntryRepository) HoldLimitedBackfill(ctx context.Context, kind JobKind,
 		return fmt.Errorf("invalid job kind %q", kind)
 	}
 	query := fmt.Sprintf(`WITH released AS (
-        UPDATE entries SET %[1]s_status = 'pending', %[1]s_claim_token = NULL, %[1]s_lease_expires_at = NULL
-        WHERE id = $1 AND %[1]s_backfill AND %[1]s_status = 'processing'
+        UPDATE entries SET %[1]s_status = 'backfill_pending', %[1]s_claim_token = NULL, %[1]s_lease_expires_at = NULL
+        WHERE id = $1 AND %[1]s_status = 'backfill_processing'
           AND %[1]s_claim_token = $2 AND %[1]s_lease_expires_at > clock_timestamp()
         RETURNING id
     )
@@ -159,8 +166,8 @@ func (r *EntryRepository) ClaimYouTubeBackfill(ctx context.Context, opts model.Y
 	gate, err := tx.Exec(ctx, `SELECT 1 FROM youtube_backfill
         WHERE NOT paused AND next_at <= NOW() AND total > 0
         AND NOT EXISTS (SELECT FROM entries WHERE
-            (enrichment_backfill AND enrichment_status = 'processing' AND enrichment_lease_expires_at > NOW())
-            OR (summary_backfill AND summary_status = 'processing' AND summary_lease_expires_at > NOW()))
+            (enrichment_status = 'backfill_processing' AND enrichment_lease_expires_at > NOW())
+            OR (summary_status = 'backfill_processing' AND summary_lease_expires_at > NOW()))
         FOR UPDATE SKIP LOCKED`)
 	if err != nil || gate.RowsAffected() == 0 {
 		return "", nil, err

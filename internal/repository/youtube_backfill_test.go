@@ -60,8 +60,7 @@ func TestYouTubeBackfillSelectsMissingStages(t *testing.T) {
 	check := func(id uuid.UUID, fetch, summary bool) {
 		t.Helper()
 		e := testdb.RequireEntry(t, repo, id)
-		if e.EnrichmentBackfill != fetch || e.SummaryBackfill != summary ||
-			fetch && e.EnrichmentStatus != model.StatusPending || summary && e.SummaryStatus != model.StatusPending {
+		if (e.EnrichmentStatus == model.StatusBackfillPending) != fetch || (e.SummaryStatus == model.StatusBackfillPending) != summary {
 			t.Errorf("wrong backfill stages for %+v", e)
 		}
 	}
@@ -162,6 +161,13 @@ func TestYouTubeBackfillSharedGateAndSnapshot(t *testing.T) {
 		t.Fatalf("got %d concurrent claims", len(claims))
 	}
 	first := <-claims
+	// Pre-012 workers only recognize pending and processing. Even an expired
+	// backfill lease must stay invisible to them during a rollback.
+	var visible int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM entries WHERE source_type='youtube' AND
+        (enrichment_status IN ('pending','processing') OR summary_status IN ('pending','processing'))`).Scan(&visible); err != nil || visible != 0 {
+		t.Fatalf("older workers could see %d backfill entries: %v", visible, err)
+	}
 	var delay bool
 	if err := pool.QueryRow(ctx, "SELECT next_at > NOW() + interval '55 seconds' FROM youtube_backfill").Scan(&delay); err != nil || !delay {
 		t.Fatalf("missing configured delay: %v", err)
