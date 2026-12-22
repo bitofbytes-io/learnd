@@ -27,6 +27,7 @@ type Worker struct {
 	interval          time.Duration
 	batchSize         int
 	processingTimeout time.Duration
+	backfill          model.YouTubeBackfill
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -36,6 +37,7 @@ type Worker struct {
 type Config struct {
 	Interval  time.Duration
 	BatchSize int
+	Backfill  model.YouTubeBackfill
 }
 
 // New creates a new background worker
@@ -52,6 +54,9 @@ func New(
 		cfg.BatchSize = 5
 	}
 
+	cfg.Backfill.Gemini = cfg.Backfill.Gemini && sum != nil
+	cfg.Backfill.YouTube = cfg.Backfill.YouTube && enrichRegistry != nil
+
 	return &Worker{
 		entryRepo:         entryRepo,
 		enrichRegistry:    enrichRegistry,
@@ -59,6 +64,7 @@ func New(
 		interval:          cfg.Interval,
 		batchSize:         cfg.BatchSize,
 		processingTimeout: jobTimeout,
+		backfill:          cfg.Backfill,
 	}
 }
 
@@ -67,9 +73,12 @@ func (w *Worker) Start(ctx context.Context) {
 	slog.Info("starting background worker", "interval", w.interval, "batch_size", w.batchSize)
 
 	ctx, w.cancel = context.WithCancel(ctx)
-	w.wg.Go(func() { w.runLoop(ctx, repository.EnrichmentJob) })
+	w.startLoop(ctx, func() { w.process(ctx, repository.EnrichmentJob) })
 	if w.summarizer != nil {
-		w.wg.Go(func() { w.runLoop(ctx, repository.SummaryJob) })
+		w.startLoop(ctx, func() { w.process(ctx, repository.SummaryJob) })
+	}
+	if w.backfill.YouTube || w.backfill.Gemini {
+		w.startLoop(ctx, func() { w.processBackfill(ctx) })
 	}
 }
 
@@ -83,18 +92,36 @@ func (w *Worker) Stop() {
 	slog.Info("background worker stopped")
 }
 
-// runLoop processes jobs of one kind on every tick until ctx is cancelled.
-func (w *Worker) runLoop(ctx context.Context, kind repository.JobKind) {
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
+func (w *Worker) startLoop(ctx context.Context, tick func()) {
+	w.wg.Go(func() {
+		ticker := time.NewTicker(w.interval)
+		defer ticker.Stop()
 
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.process(ctx, kind)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				tick()
+			}
 		}
+	})
+}
+
+// Backfill never consumes the normal batch allowance.
+func (w *Worker) processBackfill(ctx context.Context) {
+	kind, claim, err := w.entryRepo.ClaimYouTubeBackfill(ctx, w.backfill)
+	if err != nil {
+		slog.Error("claim YouTube backfill", "error", err)
+		return
+	}
+	if claim == nil {
+		return
+	}
+	if kind == repository.EnrichmentJob {
+		w.enrich(ctx, claim)
+	} else {
+		w.summarize(ctx, claim)
 	}
 }
 
@@ -193,8 +220,8 @@ func (w *Worker) summarize(parent context.Context, claim *repository.JobClaim) {
 	w.saved(parent, repository.SummaryJob, claim, metrics.ResultSuccess, err)
 }
 
-// Provider failures and job deadlines require manual retry. Only worker shutdown
-// returns work to pending. Cleanup is bounded; lease expiry is the fallback.
+// Provider failures require manual retry. Shutdown and quota pauses preserve
+// pending work. Cleanup is bounded, with lease expiry as a fallback.
 func (w *Worker) finishError(parent context.Context, kind repository.JobKind, claim *repository.JobClaim, cause error) {
 	status := model.StatusFailed
 	message := jobErrorMessage(cause)
@@ -202,6 +229,27 @@ func (w *Worker) finishError(parent context.Context, kind repository.JobKind, cl
 	if parent.Err() != nil {
 		status = model.StatusPending
 		errorMessage = nil
+	}
+	if claim.Backfill && (errors.Is(cause, enricher.ErrYouTubeLimited) || summarizer.GeminiLimited(cause)) {
+		// A transient database outage must not lose the provider denial.
+		// Retry the idempotent pause, never the provider call. Only this
+		// backfill loop waits. Shutdown still gets one bounded attempt.
+		timeout, stop := context.WithTimeout(parent, repository.JobLease)
+		defer stop()
+		for {
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := w.entryRepo.HoldLimitedBackfill(cleanup, kind, claim)
+			cancel()
+			if err == nil {
+				return
+			}
+			slog.Error("pause YouTube backfill", "error", err)
+			select {
+			case <-timeout.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
 	}
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

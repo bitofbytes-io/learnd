@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/drywaters/learnd/internal/model"
 )
 
 func TestYouTubeUploadRejectsInvalidMultipartBeforeRepository(t *testing.T) {
-	h := NewYouTubeImportHandler(nil, "synthetic", time.UTC)
+	h := NewYouTubeImportHandler(nil, "synthetic", time.UTC, model.YouTubeBackfill{})
 	const synthetic = `<div class="outer-cell"><div class="content-cell">Watched <a href="https://youtu.be/TestVideo_1">Synthetic</a><br>Dec 16, 2026, 10:04:01 AM EST</div></div>`
 	for _, tt := range []struct {
 		name     string

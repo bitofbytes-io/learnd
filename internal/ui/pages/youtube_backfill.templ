@@ -1,0 +1,122 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/drywaters/learnd/internal/model"
+)
+
+type YouTubeBackfillView struct {
+	Options model.YouTubeBackfill
+	Status model.YouTubeBackfillStatus
+	Error string
+}
+
+func plural(count int, one, many string) string {
+	if count == 1 {
+		return one
+	}
+	return many
+}
+
+templ YouTubeBackfillPanel(view YouTubeBackfillView) {
+	{{ s := view.Status }}
+	<section
+		id="youtube-backfill"
+		class="card p-6 md:p-8 mt-6 space-y-4 text-sm"
+		hx-get="/imports/youtube/backfill"
+		hx-swap="outerHTML"
+		if s.Remaining > 0 && !s.Paused && !s.Waiting {
+			hx-trigger="every 15s, youtubeImported from:body"
+		} else {
+			hx-trigger="youtubeImported from:body"
+		}
+	>
+		<h2 class="font-display text-xl font-semibold">Fill missing YouTube details</h2>
+		if view.Error != "" {
+			<p role="alert" style="color: var(--color-error);">{ view.Error }</p>
+		} else if s.Remaining == 0 && !view.Options.YouTube && !view.Options.Gemini {
+			<p>Configure the YouTube API to fetch video descriptions or Gemini to summarize entries that already have metadata.</p>
+		} else {
+			if s.Remaining > 0 {
+				<div role="status">
+					<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+						if s.Paused {
+							<strong>Paused</strong>
+						} else if s.Waiting {
+							<strong>Waiting for video details or a provider</strong>
+						} else {
+							<strong>Running in the background</strong>
+						}
+						<span>{ strconv.Itoa(s.Total - s.Remaining) } of { strconv.Itoa(s.Total) } { plural(s.Total, "entry", "entries") } processed</span>
+					</div>
+					<progress class="backfill-progress w-full mt-2" aria-label="Entries processed" value={ strconv.Itoa(s.Total - s.Remaining) } max={ strconv.Itoa(s.Total) }></progress>
+				</div>
+				if s.Limited {
+					<p role="alert">YouTube or Gemini denied a request. Check your quota and API access before resuming. The entry is still queued.</p>
+				} else if s.Paused {
+					<p>Any request already in progress can finish. Resume when you’re ready.</p>
+				} else if s.Waiting {
+					<p>Work resumes automatically once the required providers and metadata are available. Refresh this page to check progress.</p>
+				} else {
+					<p>You can close this page. Learnd waits at least { view.Options.Delay().String() } between steps.</p>
+				}
+			} else {
+				if s.Total > 0 {
+					<p role="status">Last run finished. <a class="underline" href="/?status=failed">Review failed entries</a></p>
+				}
+				if s.Fetches + s.Summaries > 0 {
+					<p>Learnd checks all saved YouTube entries, including previous imports. Existing descriptions and summaries stay intact.</p>
+					<div class="flex flex-wrap gap-x-6 gap-y-2 rounded-lg p-3" style="background: var(--color-cream);">
+						if s.Fetches > 0 {
+							<span><strong>{ strconv.Itoa(s.Fetches) }</strong> YouTube { plural(s.Fetches, "lookup", "lookups") }</span>
+						}
+						if s.Summaries > 0 {
+							<span><strong>{ strconv.Itoa(s.Summaries) }</strong> { plural(s.Summaries, "summary", "summaries") }</span>
+						}
+					</div>
+					<p>
+						if view.Options.YouTube {
+							YouTube receives video IDs to look up descriptions and durations.
+						}
+						if view.Options.Gemini {
+							Gemini receives titles, descriptions and tags unless a cached summary is available.
+						}
+						Requests use your API quota and may incur charges.
+					</p>
+					<p>Learnd waits at least { view.Options.Delay().String() } between steps. You can pause at any time.</p>
+				} else {
+					<p>No eligible entries need updates with the current settings.</p>
+				}
+			}
+			if !view.Options.YouTube {
+				<p style="color: var(--color-ink-light);">YouTube is disabled. Only entries with saved metadata can be summarized.</p>
+			}
+			if !view.Options.Gemini {
+				<p style="color: var(--color-ink-light);">Gemini is disabled. Summaries will stay unchanged.</p>
+			}
+			if s.Remaining + s.Fetches + s.Summaries > 0 {
+				<form
+					method="post" action="/imports/youtube/backfill" hx-boost="false"
+					hx-post="/imports/youtube/backfill" hx-target="#youtube-backfill" hx-swap="outerHTML"
+					hx-sync="#youtube-backfill:replace" hx-disabled-elt="find button"
+				>
+					<input type="hidden" name="revision" value={ s.Revision }/>
+					if s.Remaining == 0 {
+						if view.Options.YouTube {
+							<input type="hidden" name="youtube" value="on"/>
+						}
+						if view.Options.Gemini {
+							<input type="hidden" name="gemini" value="on"/>
+						}
+						<button type="submit" class="btn-primary" name="action" value="start">Fill missing details</button>
+					} else if s.Paused {
+						<button type="submit" class="btn-primary" name="action" value="resume">Resume</button>
+					} else {
+						<button type="submit" class="btn-secondary" name="action" value="pause">Pause</button>
+					}
+				</form>
+			}
+		}
+	</section>
+}

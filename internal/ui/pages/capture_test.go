@@ -250,3 +250,27 @@ func TestActivityChoiceResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestBackfillRefreshesDashboardOncePerPage(t *testing.T) {
+	entry := captureEntry("https://youtu.be/TestVideo_1")
+	for _, kind := range []string{"fetch", "summary", "complete"} {
+		entry.EnrichmentStatus, entry.SummaryStatus = model.StatusOK, model.StatusOK
+		switch kind {
+		case "fetch":
+			entry.EnrichmentStatus = model.StatusBackfillPending
+		case "summary":
+			entry.SummaryStatus = model.StatusBackfillPending
+		}
+		var b strings.Builder
+		if err := CaptureEntriesSection([]ui.EntryView{entry, entry}, ui.PaginationView{}, ui.DashboardFilter{}, 2).Render(t.Context(), &b); err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if kind == "complete" {
+			want = 0
+		}
+		if got := strings.Count(b.String(), "every 60s"); got != want {
+			t.Errorf("%s: got %d list refresh timers, want %d", kind, got, want)
+		}
+	}
+}

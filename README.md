@@ -53,6 +53,7 @@ Do not commit this file.
 | `GEMINI_API_KEY` | No | Enables AI-generated summaries |
 | `GEMINI_MODEL` | No | Gemini model name; defaults to `gemini-3.1-flash-lite` |
 | `YOUTUBE_API_KEY` | No | Enables YouTube title, description, and duration enrichment |
+| `YOUTUBE_BACKFILL_INTERVAL` | No | Minimum time between background YouTube backfill steps across all replicas. Defaults to `20s`. Use a longer duration such as `1m` for a smaller quota. |
 
 Secrets support corresponding `*_FILE` variables. The application also checks default files under `/run/secrets/learnd_*` for the database, login token, Gemini key, and YouTube key.
 
@@ -72,11 +73,25 @@ To bring in YouTube history, select **Import YouTube watch history** on Capture:
 
 Learnd treats zone labels in the archive as written (for example, EST is UTC−05:00) and preserves seconds. Repeated imports skip the same YouTube video at the same instant but keep rewatches at different instants. An existing manual entry is only matched if it has an explicit watch time. Entries without a supported video link or valid timestamp are reported as skipped. Learnd doesn't retain the uploaded HTML or queue enrichment/summaries automatically for imported entries. Importing records when each watch was logged, not how much of the video you watched; time spent stays blank unless you enter it.
 
+## Fill missing YouTube details
+
+On Capture, open **Fill missing YouTube details** to see how many lookups and summaries are eligible across the journal. Choose **Fill missing details** to start. You can close the page and return to check progress, pause or resume. A run covers the entries saved when you start it. Later imports stay private until you start another run.
+
+- With `YOUTUBE_API_KEY`, Learnd sends video IDs to YouTube for missing descriptions and metadata needed before summarization. It saves video duration separately from time spent watching.
+- With Gemini enabled, Learnd fills blank summaries after enrichment succeeds. It reuses a cached summary for the same video when available. Otherwise it sends the title, description and tag to Gemini. API usage may incur charges.
+- Existing text, watch times, active jobs and explicit summary refreshes are preserved. Deleted or private videos can fail, and some videos have no description. Check **Show failed** on Capture for errors.
+
+The backfill starts at most one step every 20 seconds by default, shared by all replicas. A lookup and a summary are separate steps. Set `YOUTUBE_BACKFILL_INTERVAL` consistently on all replicas to slow it down. Regular captures and manual retries run independently and can use the same provider quotas. A backfill HTTP 429 or 403 pauses the run with the entry still queued. Check your quota or API access before choosing **Resume**. The worker retries saving a pause during a temporary database outage. If the database stays unavailable through lease expiry or worker shutdown, the pause may be lost.
+
+If a provider becomes unavailable, work that needs it stays queued. Restore the provider to finish the run before starting another one.
+
+For deployment and rollback, follow the [worker rollout guide](docs/worker-rollout.md).
+
 ## Retrying failed jobs
 
 When a provider call fails, the entry shows a failed icon. The dashboard banner counts entries with retryable failures. **Show failed** (`/?status=failed`) lists all failures, including summary failures while Gemini is disabled. **Retry all failed** requeues failed enrichments and, when Gemini is enabled, failed summaries. A requeued summary keeps its displayed text and bypasses the cache.
 
-To generate a summary for an imported entry, use **Re-fetch** first. Once enrichment succeeds, reload the editor. **Re-summarize** requires Gemini and a saved title or description. You can always write a summary by hand.
+To generate a summary for just one imported entry, use **Re-fetch** first. Once enrichment succeeds, reload the editor. **Re-summarize** requires Gemini and a saved title or description. You can always write a summary by hand.
 
 The requeue touches only entries whose status is `failed`, so in-flight jobs and their leases are left alone, and running it again finds nothing new. Each click requeues at most 50 failed enrichments and 50 failed summaries, oldest first; click again for the rest. It needs no extra configuration.
 

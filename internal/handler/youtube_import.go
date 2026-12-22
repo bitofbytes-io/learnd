@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/takeout"
 	"github.com/drywaters/learnd/internal/ui/pages"
@@ -26,17 +27,21 @@ const (
 
 type youtubeImportRepo interface {
 	ImportYouTubeHistory(context.Context, []takeout.Event, bool) (repository.TakeoutResult, error)
+	YouTubeBackfillStatus(context.Context, model.YouTubeBackfill) (model.YouTubeBackfillStatus, error)
+	StartYouTubeBackfill(context.Context, model.YouTubeBackfill) error
+	PauseYouTubeBackfill(context.Context, bool, string) error
 }
 
 // YouTubeImportHandler previews or imports a user-uploaded Takeout archive.
 type YouTubeImportHandler struct {
-	repo youtubeImportRepo
-	key  []byte
-	loc  *time.Location
+	repo     youtubeImportRepo
+	key      []byte
+	loc      *time.Location
+	backfill model.YouTubeBackfill
 }
 
-func NewYouTubeImportHandler(repo youtubeImportRepo, apiToken string, loc *time.Location) *YouTubeImportHandler {
-	return &YouTubeImportHandler{repo: repo, key: []byte(apiToken), loc: loc}
+func NewYouTubeImportHandler(repo youtubeImportRepo, apiToken string, loc *time.Location, backfill model.YouTubeBackfill) *YouTubeImportHandler {
+	return &YouTubeImportHandler{repo: repo, key: []byte(apiToken), loc: loc, backfill: backfill}
 }
 
 func (h *YouTubeImportHandler) Page(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +96,9 @@ func (h *YouTubeImportHandler) Submit(w http.ResponseWriter, r *http.Request) {
 	})
 	if !apply && result.New > 0 {
 		preview.Proof = hex.EncodeToString(proof)
+	}
+	if apply {
+		w.Header().Set("HX-Trigger", "youtubeImported")
 	}
 	h.render(w, r, http.StatusOK, preview, "")
 }
@@ -179,9 +187,9 @@ func (h *YouTubeImportHandler) render(w http.ResponseWriter, r *http.Request, st
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	page := pages.YouTubeImportPage(result, msg)
-	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "youtube-import-result" {
-		page = pages.YouTubeImportPanel(result, msg)
+	page := pages.YouTubeImportPanel(result, msg)
+	if r.Header.Get("HX-Request") != "true" || r.Header.Get("HX-Target") != "youtube-import-result" {
+		page = pages.YouTubeImportPage(result, msg, h.backfillView(r))
 	}
 	if err := page.Render(r.Context(), w); err != nil {
 		slog.Warn("watch history page render stopped")

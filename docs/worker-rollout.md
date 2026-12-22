@@ -24,6 +24,12 @@ for later recovery. Explicit provider failures and processing timeouts stay fail
 A crash after a provider accepts a request may cause that request to be repeated;
 claim tokens prevent a stale response from overwriting a newer claim.
 
+## YouTube backfill rollout
+
+Migration 012 adds queue indexes and a shared pacing record. Stop previous workers before starting the new image. Confirm all replicas run the new version before starting a backfill.
+
+For rollback, stop the new workers and leave migrations 008 and 012 installed. Older workers ignore the dedicated `backfill_pending` and `backfill_processing` statuses. Backfill jobs wait until the new version returns and any outstanding leases expire. The existing refresh procedure below still applies.
+
 ## Rollback and returning to the fixed image
 
 Stop all new workers and confirm their processes have exited before rollback.
