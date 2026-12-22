@@ -120,6 +120,17 @@ func activityTimeField(value *time.Time, loc *time.Location) templ.Component {
 	})
 }
 
+// The two occurrences share a wall time, but have different offsets. Compare
+// offsets in seconds because historical zones need not align with UTC minutes.
+func selectedOccurrence(instant time.Time, selected *time.Time) bool {
+	if selected == nil {
+		return false
+	}
+	_, offset := instant.Zone()
+	_, savedOffset := selected.In(instant.Location()).Zone()
+	return offset == savedOffset
+}
+
 // ActivityChoice only appears when the chosen local time occurs twice.
 func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -150,7 +161,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(instant.Format("-07:00")).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 111, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 122, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
@@ -160,7 +171,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if selected != nil && instant.Equal(selected.Truncate(time.Minute)) {
+			if selectedOccurrence(instant, selected) {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, " checked")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -178,7 +189,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 113, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 124, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 				if templ_7745c5c3_Err != nil {
@@ -196,7 +207,7 @@ func ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) te
 				var templ_7745c5c3_Var9 string
 				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(instant.Format("MST"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 115, Col: 37}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/activity_time.templ`, Line: 126, Col: 37}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {

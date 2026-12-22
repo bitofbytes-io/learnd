@@ -101,6 +101,17 @@ templ activityTimeField(value *time.Time, loc *time.Location) {
 	</script>
 }
 
+// The two occurrences share a wall time, but have different offsets. Compare
+// offsets in seconds because historical zones need not align with UTC minutes.
+func selectedOccurrence(instant time.Time, selected *time.Time) bool {
+	if selected == nil {
+		return false
+	}
+	_, offset := instant.Zone()
+	_, savedOffset := selected.In(instant.Location()).Zone()
+	return offset == savedOffset
+}
+
 // ActivityChoice only appears when the chosen local time occurs twice.
 templ ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) {
 	<fieldset class="mt-2 text-sm">
@@ -108,7 +119,7 @@ templ ActivityChoice(repeated *activitytime.RepeatedTime, selected *time.Time) {
 		<div class="flex flex-wrap gap-4 mt-1">
 			for i, instant := range repeated.Instants {
 				<label class="inline-flex items-center gap-1.5 cursor-pointer">
-					<input type="radio" name="occurred_at_offset" value={ instant.Format("-07:00") } checked?={ selected != nil && instant.Equal(selected.Truncate(time.Minute)) } required/>
+					<input type="radio" name="occurred_at_offset" value={ instant.Format("-07:00") } checked?={ selectedOccurrence(instant, selected) } required/>
 					if i == 0 {
 						First ({ instant.Format("MST") })
 					} else {

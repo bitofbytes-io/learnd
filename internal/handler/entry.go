@@ -48,7 +48,9 @@ func (h *EntryHandler) RegisterRoutes(r chi.Router) {
 }
 
 func entryFieldError(w http.ResponseWriter, r *http.Request, err error) {
-	if repeated, ok := errors.AsType[*activitytime.RepeatedTime](err); ok && r.Header.Get("HX-Request") == "true" {
+	// Older forms always submit the offset field and only have #form-error.
+	hasPicker := r.Header.Get("HX-Request") == "true" && !r.PostForm.Has("occurred_at_offset")
+	if repeated, ok := errors.AsType[*activitytime.RepeatedTime](err); ok && hasPicker {
 		w.Header().Set("HX-Retarget", "#activity-choice")
 		w.Header().Set("HX-Reswap", "innerHTML")
 		w.WriteHeader(http.StatusUnprocessableEntity)

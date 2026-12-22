@@ -124,6 +124,18 @@ func TestEditPage(t *testing.T) {
 	}
 }
 
+func TestActivityChoiceWithHistoricalOffset(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Paris rolled back from +00:09:21 to UTC. The first local 23:55
+	// started at 23:45:39 UTC.
+	first := time.Date(1911, 3, 10, 23, 45, 55, 0, time.UTC)
+	body := renderPage(t, activityTimeField(&first, loc))
+	assertRendered(t, body, []string{`value="1911-03-10T23:55"`, `value="+00:09" checked`}, []string{`value="+00:00" checked`})
+}
+
 func TestEditPageSubmitsOnlyChanges(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {

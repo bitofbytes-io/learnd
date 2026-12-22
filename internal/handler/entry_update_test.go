@@ -132,6 +132,15 @@ func TestRepeatedActivityTimeChoice(t *testing.T) {
 			}
 		}
 	}
+	// A form opened before the upgrade still sends the manual offset field.
+	form.Set("occurred_at_offset", "")
+	legacy := entryFormRequest(http.MethodPost, "/api/entries", form)
+	legacy.Header.Set("HX-Request", "true")
+	rec := serveEntry(t, router, legacy, http.StatusUnprocessableEntity)
+	if rec.Header().Get("HX-Retarget") != "#form-error" || !strings.Contains(rec.Body.String(), "UTC offset") {
+		t.Errorf("legacy form cannot display the prompt: %s", rec.Body.String())
+	}
+
 	form.Set("occurred_at_offset", "-05:00")
 	serveEntry(t, router, entryFormRequest(http.MethodPost, "/api/entries", form), http.StatusOK)
 	if got := mock.createInput.OccurredAt; got == nil || !got.Equal(time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC)) {
