@@ -70,9 +70,13 @@ func (s *Server) Router() http.Handler {
 
 	// Auth handlers
 	authHandler := handler.NewAuthHandler(s.cfg.APIToken, s.cfg.SecureCookies)
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}))
 	r.Get("/login", authHandler.LoginPage)
-	r.With(middleware.SameOrigin).Post("/login", authHandler.Login)
-	r.With(middleware.SameOrigin).Post("/logout", authHandler.Logout)
+	r.With(protection.Handler).Post("/login", authHandler.Login)
+	r.With(protection.Handler).Post("/logout", authHandler.Logout)
 
 	// Protected routes
 	r.Group(func(r chi.Router) {
