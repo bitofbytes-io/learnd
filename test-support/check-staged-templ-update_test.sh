@@ -42,20 +42,9 @@ expect_allow() {
   git clean -q -ffd
 }
 
-# Renaming the workflow to a *_templ.go name is invisible to git apply --numstat.
-git mv .github/workflows/ci.yml ok_templ.go
-git diff --cached --binary > "${work}/rename.patch"
-git reset -q --hard "${base}"
-git apply --index --binary "${work}/rename.patch"
-expect_reject "rename .github/workflows/ci.yml to ok_templ.go"
-
 ln -sfn /tmp go.mod
 git add -- go.mod
 expect_reject "replace go.mod with a symlink"
-
-ln -sfn /tmp ok_templ.go
-git add -- ok_templ.go
-expect_reject "add symlink named ok_templ.go"
 
 git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),go.mod"
 expect_reject "replace go.mod with a gitlink"
@@ -90,21 +79,36 @@ expect_reject "quoted go.mod"
 
 printf 'module example\n\ngo 1.26.10\n\nrequire example.com/dep v1.2.3\n' > go.mod
 printf 'sum v2\n' > go.sum
+git add -- go.mod go.sum
+expect_allow "regular go.mod and go.sum modifications"
+
+printf 'sum v2\n' > go.sum
 printf 'package pages\n\nfunc Login() {}\n' > internal/ui/pages/login_templ.go
-git add -- go.mod go.sum internal/ui/pages/login_templ.go
-expect_allow "regular go.mod, go.sum, and *_templ.go modifications"
+git add -- go.sum internal/ui/pages/login_templ.go
+expect_reject "modify *_templ.go alongside go.sum"
 
 mkdir -p internal/ui/partials
 printf 'package partials\n' > internal/ui/partials/entry_row_templ.go
 git add -- internal/ui/partials/entry_row_templ.go
-expect_allow "regular nested *_templ.go addition"
+expect_reject "regular nested *_templ.go addition"
 
 git rm -q -f go.sum
 git commit -q -m 'drop go.sum'
+base="$(git rev-parse HEAD)"
+
+# The original workflow path is invisible to git apply --numstat after a rename.
+git mv .github/workflows/ci.yml go.sum
+git diff --cached --binary > "${work}/rename.patch"
+git reset -q --hard "${base}"
+git apply --index --binary "${work}/rename.patch"
+expect_reject "rename .github/workflows/ci.yml to go.sum"
+
+ln -sfn /tmp go.sum
+git add -- go.sum
+expect_reject "add symlink named go.sum"
+
 printf 'sum v2\n' > go.sum
 git add -- go.sum
 expect_allow "regular go.sum addition"
-git reset -q --hard "${base}"
-git clean -q -ffd
 
 echo "staged templ update allowlist passed"

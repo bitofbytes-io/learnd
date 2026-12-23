@@ -6,7 +6,7 @@ Learnd is a self-hosted learning journal for saving articles, videos, podcasts, 
 
 - Docker 24+
 - PostgreSQL 15+
-- Go matching `go.mod` for local development and CI
+- Go matching `go.mod` for local development, image builds and CI
 - `curl` and `sha256sum` (or macOS `shasum`) for the pinned Tailwind CLI
 - Goose for database migrations
 - Optional Google API keys for the [Gemini API](https://ai.google.dev/gemini-api/docs/api-key) and [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-started)
@@ -14,7 +14,7 @@ Learnd is a self-hosted learning journal for saving articles, videos, podcasts, 
 ## Build the image
 
 ```bash
-make tail-prod
+make templ tail-prod
 docker build -t learnd:local .
 ```
 
@@ -169,7 +169,9 @@ make test
 
 `TestEditPageSummaryRequest` submits the edit form in headless Chrome against a local test server using the bundled HTMX script. It skips locally if `google-chrome` is missing from `PATH`. GitHub Actions requires Chrome for this test.
 
-`make templ` runs the exact Templ version from `go.mod`. Commit its generated `*_templ.go` files with source changes; `make check-templ` rejects tracked changes and untracked generated files after regeneration. CI runs both before testing. `make lint` checks formatting of every handwritten Go file, including files excluded from the current OS or build tags, and runs the pinned golangci-lint version from the Makefile with errcheck, staticcheck, govet, ineffassign, and gosec.
+Commit changes to `.templ` sources. Git ignores the generated `*_templ.go` files. Run `make templ` after cloning or editing templates before running Go commands directly, including `go mod tidy`. The `run`, `build`, `docker-buildx`, `test`, `lint` and `vuln` Make targets generate templates automatically with the Templ version pinned in `go.mod`.
+
+`make lint` checks formatting of every handwritten Go file, including files excluded from the current OS or build tags, and runs the pinned golangci-lint version from the Makefile with errcheck, staticcheck, govet, ineffassign, and gosec.
 
 `make vuln` runs the govulncheck version pinned in the Makefile (`GOVULNCHECK_VERSION`, tracked by Renovate) against `./...` and fails when a known vulnerability is reachable from the code. It needs network access to fetch the tool and the vulnerability database, but no API keys. CI runs it on every pull request and push to `main`.
 

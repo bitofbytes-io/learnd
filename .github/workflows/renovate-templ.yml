@@ -1,9 +1,7 @@
-name: Regenerate templ on Renovate branches
+name: Tidy Go modules on Renovate branches
 
 # Mend-hosted Renovate does not run postUpgradeTasks, so it cannot generate
-# templ output before go mod tidy. Its go get also records only go.mod
-# checksums for modules imported by the templ tool, which makes
-# `make check-templ` fail.
+# templ output before go mod tidy. Generate first so tidy sees all imports.
 #
 # Templ and go mod tidy execute the bumped modules, so they run only in the
 # read-only generate job. The commit and dispatch jobs never run that code;
@@ -49,17 +47,12 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN GH_TOKEN || true
-          # *_templ.go is tracked. Tidy first so the templ tool's module zips
-          # are in go.sum. Generate next, then tidy again so imports added by
-          # the new output are recorded.
-          go mod tidy
           make templ
           go mod tidy
           git add -A -- go.mod go.sum
-          git add -A -- ':(glob)**/*_templ.go'
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No go.mod, go.sum, or templ output changes."
+            echo "No go.mod or go.sum changes."
             exit 0
           fi
           mkdir -p "${RUNNER_TEMP}/templ-update"
@@ -109,7 +102,7 @@ jobs:
           bash "${checker}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: regenerate templ output after dependency update"
+          git commit -m "chore: tidy Go modules after dependency update"
           git push origin "HEAD:${GITHUB_REF_NAME}"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
 

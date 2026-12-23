@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help configure-image ensure-image-tag run dev build test docker-buildx tail-watch tail-prod migrate migrate-down migrate-status templ templ-watch check-templ lint vuln
+.PHONY: help configure-image ensure-image-tag run dev build test docker-buildx tail-watch tail-prod migrate migrate-down migrate-status templ templ-watch lint vuln
 
 # Include local.mk for local environment variables (API keys, DATABASE_URL, etc.)
 -include local.mk
@@ -28,15 +28,12 @@ templ: ## Generate Go code from templ files
 templ-watch: ## Watch templ files and regenerate on change
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/a-h/templ/cmd/templ@$$(go list -m -f '{{.Version}}' github.com/a-h/templ) generate --watch
 
-check-templ: ## Fail on tracked or untracked generated template changes
-	@sh scripts/check-templ.sh
-
 # "run" only formats files in the active build, so "fmt --diff" checks every .go file, including other-OS ones.
-lint: ## Run pinned golangci-lint (static analysis and gofmt)
+lint: templ ## Run pinned golangci-lint (static analysis and gofmt)
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) fmt --diff
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
-vuln: ## Fail on reachable known vulnerabilities (pinned govulncheck)
+vuln: templ ## Fail on reachable known vulnerabilities (pinned govulncheck)
 	GOTOOLCHAIN=$$(go env GOVERSION) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 # Local development
@@ -68,7 +65,7 @@ migrate-status: ## Show migration status
 	goose -dir migrations postgres "$$DATABASE_URL" status
 
 # Testing
-test: ## Run Go tests with the race detector
+test: templ ## Generate templ and run Go tests with the race detector
 	go test -race -v ./...
 
 # Docker (production)
