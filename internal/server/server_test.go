@@ -12,6 +12,7 @@ import (
 
 	"github.com/drywaters/learnd/internal/config"
 	"github.com/drywaters/learnd/internal/handler"
+	"github.com/drywaters/learnd/internal/middleware"
 	"github.com/drywaters/learnd/internal/model"
 	"github.com/drywaters/learnd/internal/repository"
 	"github.com/drywaters/learnd/internal/testdb"
@@ -196,6 +197,57 @@ func TestUpdateLeavesOmittedFieldsUnchanged(t *testing.T) {
 	}
 }
 
+func TestAuthPostsBehindProxy(t *testing.T) {
+	cfg := &config.Config{APIToken: testAPIToken, SecureCookies: true, Location: time.UTC}
+	router := New(cfg, nil, nil, false).Router()
+	const origin = "https://learnd.example"
+	tests := []struct {
+		name, origin, site string
+		status             int
+	}{
+		{"same origin", origin, "same-origin", http.StatusSeeOther},
+		{"matching origin without fetch metadata", origin, "", http.StatusSeeOther},
+		{"foreign origin", "https://other.example", "", http.StatusForbidden},
+		{"cross-site without origin", "", "cross-site", http.StatusForbidden},
+		{"cross-site with matching host", "http://learnd.example", "cross-site", http.StatusForbidden},
+		{"same-site but different origin", "https://sub.learnd.example", "same-site", http.StatusForbidden},
+		{"non-browser client", "", "", http.StatusSeeOther},
+	}
+	for _, path := range []string{"/login", "/logout"} {
+		for _, tt := range tests {
+			t.Run("POST "+path+"/"+tt.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "http://learnd.example"+path, strings.NewReader("api_key="+testAPIToken))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Header.Set("X-Forwarded-Proto", "https")
+				if tt.origin != "" {
+					req.Header.Set("Origin", tt.origin)
+				}
+				if tt.site != "" {
+					req.Header.Set("Sec-Fetch-Site", tt.site)
+				}
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if rec.Code != tt.status {
+					t.Fatalf("status = %d, want %d", rec.Code, tt.status)
+				}
+				cookies := rec.Result().Cookies()
+				if tt.status == http.StatusForbidden {
+					if len(cookies) != 0 || rec.Body.String() != "Forbidden\n" {
+						t.Error("expected a plain 403 without a session change")
+					}
+					return
+				}
+				if len(cookies) != 1 || cookies[0].Name != middleware.SessionCookieName {
+					t.Fatal("expected a session cookie")
+				}
+				if expired := cookies[0].MaxAge < 0; expired != (path == "/logout") {
+					t.Errorf("session cookie expired = %t for %s", expired, path)
+				}
+			})
+		}
+	}
+}
+
 func TestPublicRouterSecurityHeaders(t *testing.T) {
 	cfg := &config.Config{APIToken: testAPIToken, SecureCookies: true, Location: time.UTC}
 	router := New(cfg, nil, pingerFunc(func(context.Context) error {
@@ -205,28 +257,32 @@ func TestPublicRouterSecurityHeaders(t *testing.T) {
 		name   string
 		method string
 		path   string
-		body   string
+		origin string
 		token  string
 		status int
 	}{
 		{"health", http.MethodGet, "/health", "", "", http.StatusOK},
 		{"login", http.MethodGet, "/login", "", "", http.StatusOK},
 		{"protected redirect", http.MethodGet, "/", "", "", http.StatusSeeOther},
-		{"login redirect", http.MethodPost, "/login", "api_key=" + testAPIToken, "", http.StatusSeeOther},
+		{"login redirect", http.MethodPost, "/login", "http://example.com", "", http.StatusSeeOther},
 		{"not found", http.MethodGet, "/does-not-exist", "", "", http.StatusNotFound},
 		{"database error", http.MethodGet, "/ready", "", "", http.StatusServiceUnavailable},
 		{"protected page", http.MethodGet, "/reports", "", testAPIToken, http.StatusOK},
 		{"invalid bearer", http.MethodGet, "/", "", "wrong-token", http.StatusUnauthorized},
-		{"cross-origin login", http.MethodPost, "/login", "", "", http.StatusForbidden},
+		{"cross-origin login", http.MethodPost, "/login", "https://other.example", "", http.StatusForbidden},
 		{"protected bad input", http.MethodGet, "/entries/not-a-uuid/edit", "", testAPIToken, http.StatusBadRequest},
 		{"recovered panic", http.MethodGet, "/", "", testAPIToken, http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
-			if tt.body != "" {
+			var body string
+			if tt.method == http.MethodPost {
+				body = "api_key=" + testAPIToken
+			}
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(body))
+			if tt.origin != "" {
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				req.Header.Set("Origin", "http://example.com")
+				req.Header.Set("Origin", tt.origin)
 			}
 			if tt.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tt.token)

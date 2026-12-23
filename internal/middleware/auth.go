@@ -16,6 +16,7 @@ const SessionCookieName = "learnd_session"
 // Programmatic clients (iOS Shortcuts, CLI) use Authorization: Bearer <token>.
 // Browser clients use a cookie set during login.
 func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Check Authorization header first (for programmatic access)
@@ -32,7 +33,7 @@ func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
 			}
 
 			// Fall back to cookie check (for browser access)
-			if !isSafeMethod(r.Method) && !sameOrigin(r) {
+			if !allowCookieRequest(protection, r) {
 				slog.Info("browser authentication failed", "reason", "cross_site_request", "path", r.URL.Path)
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
@@ -57,6 +58,23 @@ func Auth(apiToken string, secureCookies bool) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Cookie-authenticated writes still require origin evidence. For older clients
+// without fetch metadata or Origin, let net/http check the Referer host.
+func allowCookieRequest(protection *http.CrossOriginProtection, r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") == "" && r.Header.Get("Origin") == "" {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return true
+		}
+		if r.Referer() == "" {
+			return false
+		}
+		r = r.Clone(r.Context())
+		r.Header.Set("Origin", r.Referer())
+	}
+	return protection.Check(r) == nil
 }
 
 // SetSessionCookie issues a session or expires it when value is empty.

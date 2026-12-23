@@ -9,20 +9,27 @@ import (
 func TestAuth(t *testing.T) {
 	const origin = "http://learnd.example"
 	for _, tt := range []struct {
-		name, bearer, cookie, origin string
-		status                       int
+		name, bearer, cookie, origin, site, referer string
+		status                                      int
 	}{
-		{"bearer without origin", "Bearer secret", "", "", http.StatusNoContent},
-		{"bad bearer takes precedence", "Bearer wrong", "secret", origin, http.StatusUnauthorized},
-		{"missing origin", "", "secret", "", http.StatusForbidden},
-		{"same origin", "", "secret", origin, http.StatusNoContent},
-		{"stale cookie", "", "old", origin, http.StatusSeeOther},
-		{"no credentials", "", "", origin, http.StatusSeeOther},
+		{name: "bearer without origin", bearer: "Bearer secret", status: http.StatusNoContent},
+		{name: "bad bearer takes precedence", bearer: "Bearer wrong", cookie: "secret", origin: origin, status: http.StatusUnauthorized},
+		{name: "missing origin", cookie: "secret", status: http.StatusForbidden},
+		{name: "same origin", cookie: "secret", origin: origin, status: http.StatusNoContent},
+		{name: "foreign origin", cookie: "secret", origin: "https://other.example", status: http.StatusForbidden},
+		{name: "same origin metadata", cookie: "secret", site: "same-origin", status: http.StatusNoContent},
+		{name: "cross-site metadata", cookie: "secret", origin: origin, site: "cross-site", status: http.StatusForbidden},
+		{name: "same origin referer", cookie: "secret", referer: origin + "/reports", status: http.StatusNoContent},
+		{name: "foreign referer", cookie: "secret", referer: "https://other.example/", status: http.StatusForbidden},
+		{name: "stale cookie", cookie: "old", origin: origin, status: http.StatusSeeOther},
+		{name: "no credentials", origin: origin, status: http.StatusSeeOther},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, origin+"/api/entries", nil)
 			req.Header.Set("Authorization", tt.bearer)
 			req.Header.Set("Origin", tt.origin)
+			req.Header.Set("Sec-Fetch-Site", tt.site)
+			req.Header.Set("Referer", tt.referer)
 			if tt.cookie != "" {
 				req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: tt.cookie})
 			} // #nosec G124 -- request fixture.
@@ -42,22 +49,5 @@ func TestAuth(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestSameOrigin(t *testing.T) {
-	for origin, want := range map[string]int{"https://learnd.example": http.StatusNoContent, "https://evil.example": http.StatusForbidden} {
-		req := httptest.NewRequest(http.MethodPost, "http://learnd.example/login", nil)
-		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Header.Set("Origin", origin)
-		rec := httptest.NewRecorder()
-		called := false
-		SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			called = true
-			w.WriteHeader(http.StatusNoContent)
-		})).ServeHTTP(rec, req)
-		if rec.Code != want || called != (want == http.StatusNoContent) {
-			t.Errorf("origin %s: status=%d, want %d, called=%t", origin, rec.Code, want, called)
-		}
 	}
 }

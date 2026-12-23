@@ -48,9 +48,7 @@ func (h *ReportHandler) ReportsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // bookmarkletURL returns a javascript: URL that opens the capture page at
-// origin with the current tab's URL prefilled, or "" without an origin. The
-// origin is the one SameOrigin checks logins against, so it is the address
-// the browser actually uses, even behind a proxy.
+// origin with the current tab's URL prefilled, or "" without an origin.
 func bookmarkletURL(origin string) string {
 	if origin == "" {
 		return ""
