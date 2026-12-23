@@ -68,6 +68,12 @@ Previously imported YouTube entries retain their watch times, descriptions and s
 
 With Gemini enabled, the Untagged row offers one batch at a time for untagged YouTube imports in the selected range. Each click sends up to 20 titles and summaries to Gemini for an ai, security or tech tag. Entries edited during the request are skipped. All replicas share a limit of one classification request per 30 seconds and ten in any 24 hours. A failed request counts toward the limit and leaves a 15-minute cooldown. There are no automatic retries or background classification jobs. Other uses of the same API key, including summaries, still consume provider quota.
 
+## Background workers
+
+Enrichment and summary jobs run in separate loops. Each loop claims one entry at a time under a five-minute lease. The external work has a two-minute deadline. If a worker crashes, another worker can reclaim the job when the lease expires. The claim token prevents a late result from overwriting a newer one.
+
+**Re-summarize** sets `summary_force_refresh` so the worker bypasses the cache. Changing the summary by hand revokes any active claim and sets the summary status to `ok`. Edits must preserve the flag because `ok` alone cannot tell us whether the requested refresh completed. The flag does not queue another job. The worker clears it when it saves a fresh summary.
+
 ## Retrying failed jobs
 
 When a provider call fails, the entry shows a failed icon. The dashboard banner counts entries with retryable failures. **Show failed** (`/?status=failed`) lists all failures, including summary failures while Gemini is disabled. **Retry all failed** requeues failed enrichments and, when Gemini is enabled, failed summaries. A requeued summary keeps its displayed text and bypasses the cache.
