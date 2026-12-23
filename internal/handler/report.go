@@ -18,9 +18,10 @@ import (
 
 // ReportHandler handles reporting
 type ReportHandler struct {
-	entryRepo *repository.EntryRepository
-	loc       *time.Location
-	now       func() time.Time // the clock "this month" is read from; tests replace it
+	entryRepo  *repository.EntryRepository
+	Classifier VideoClassifier
+	loc        *time.Location
+	now        func() time.Time // the clock "this month" is read from; tests replace it
 }
 
 // NewReportHandler creates a new ReportHandler. Report dates are calendar
@@ -35,8 +36,12 @@ func NewReportHandler(entryRepo *repository.EntryRepository, loc *time.Location)
 
 // ReportsPage renders the reports page
 func (h *ReportHandler) ReportsPage(w http.ResponseWriter, r *http.Request) {
-	startDate, endDate := defaultReportDateStrings(h.now().In(h.loc))
-	if err := pages.ReportsPage(startDate, endDate, bookmarkletURL(middleware.RequestOrigin(r))).Render(r.Context(), w); err != nil {
+	rng, err := parseReportRange(r.URL.Query(), h.now().In(h.loc))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := pages.ReportsPage(rng.StartDate, rng.EndDate, bookmarkletURL(middleware.RequestOrigin(r))).Render(r.Context(), w); err != nil {
 		slog.Warn("response render stopped", "error", err)
 		return
 	}
@@ -121,7 +126,6 @@ func startOfDay(date time.Time, loc *time.Location) time.Time {
 
 // GetReport generates a report for the specified date range
 func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	today := h.now().In(h.loc)
 
 	rng, err := parseReportRange(r.URL.Query(), today)
@@ -130,6 +134,11 @@ func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.renderReport(w, r, rng, today, "")
+}
+
+func (h *ReportHandler) renderReport(w http.ResponseWriter, r *http.Request, rng reportRange, today time.Time, notice string) {
+	ctx := r.Context()
 	tagAggs, err := h.entryRepo.AggregateByTag(ctx, rng.Start, rng.End)
 	if err != nil {
 		slog.Error("failed to aggregate by tag", "handler", "GetReport", "error", err)
@@ -163,7 +172,17 @@ func (h *ReportHandler) GetReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tagReport, totalEntries, totalTime := buildTagReport(tagAggs)
+	var estimated, eligible int
+	for _, agg := range tagAggs {
+		estimated += agg.EstimatedSeconds
+		if h.Classifier != nil {
+			eligible += agg.UntaggedImports
+		}
+	}
 	data := partials.ReportData{
+		EstimatedTime: minutesFromSeconds(estimated),
+		TagBatchSize:  min(eligible, tagBatchSize),
+		TagNotice:     notice,
 		Start:         rng.StartDate,
 		End:           rng.EndDate,
 		TotalEntries:  totalEntries,

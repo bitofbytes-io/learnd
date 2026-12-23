@@ -94,12 +94,12 @@ func TestActivityTimeWithHistoricalYouTubeEntries(t *testing.T) {
 	rec := request(httptest.NewRequest(http.MethodGet, path, nil))
 	assertContent(rec, 200, "Watched/listened at,Created at", "2026-12-16T15:04:01Z")
 	records, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
-	if err != nil || len(records) != 4 || records[3][5] != "" ||
+	if err != nil || len(records) != 4 || records[3][5] != "10" ||
 		records[3][0] != "2026-12-16" || records[3][9] != "2026-12-16T15:04:01Z" ||
 		records[3][10] != entries[2].CreatedAt.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("unexpected imported report CSV: %q, %v", records, err)
 	}
-	assertContent(request(httptest.NewRequest(http.MethodGet, "/api/reports?start=2026-12-16&end=2026-12-16", nil)), 200, "Total Entries", "No time tracked in this range.")
+	assertContent(request(httptest.NewRequest(http.MethodGet, "/api/reports?start=2026-12-16&end=2026-12-16", nil)), 200, "Total Entries", "Includes 20 min estimated")
 	// A correction changes report dates without changing the original import identity.
 	editPath := "/api/entries/" + entries[2].ID.String()
 	assertContent(form(http.MethodPut, editPath, url.Values{"occurred_at": {"2026-01-03T08:00:00Z"}}), 200)

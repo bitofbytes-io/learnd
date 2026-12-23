@@ -43,6 +43,9 @@ type ReportData struct {
 	Start          string
 	End            string
 	TotalEntries   int
+	EstimatedTime int
+	TagBatchSize int
+	TagNotice string
 	TotalTime      int // in minutes
 	UniqueTags     int // distinct tags, not counting untagged entries
 	ByTag          []TagReport
@@ -226,7 +229,16 @@ templ ReportResults(data ReportData) {
 			@reportStatCard("Content Types", fmt.Sprint(len(data.ByType)))
 		</div>
 
+		if data.EstimatedTime > 0 {
+			<p class="text-sm" style="color: var(--color-ink-light);">
+				Includes { formatDuration(data.EstimatedTime) } estimated from full durations where no time was logged.
+			</p>
+		}
+
 		@weeklyChart(data)
+		if data.TagNotice != "" {
+			<p role="status" class="text-sm">{ data.TagNotice }</p>
+		}
 
 		if len(data.ByTag) > 0 {
 			@reportBreakdown("By Tag", data) {
@@ -246,6 +258,14 @@ templ ReportResults(data ReportData) {
 						<div class="mt-2 h-1.5 rounded-full" aria-hidden="true" style="background: var(--color-warm-gray);">
 							<div class="h-full rounded-full" style={ tagBarStyle(tag.Time, peakTagTime) }></div>
 						</div>
+						if tag.Tag == "" && data.TagBatchSize > 0 {
+							<div class="mt-4 flex flex-wrap items-center gap-3">
+								<button type="button" class="btn-secondary text-sm px-3 py-2" hx-post={ "/api/reports/tag-imports?start=" + data.Start + "&end=" + data.End } hx-target="#report-results" hx-sync="#report-form:drop" hx-disabled-elt="this">
+									{ fmt.Sprintf("Tag %d YouTube %s", data.TagBatchSize, entryNoun(data.TagBatchSize)) }
+								</button>
+								<p class="text-xs" style="color: var(--color-ink-lighter);">Sends untagged imports’ titles and summaries to Gemini to assign ai, security or tech. One batch per 30 seconds, up to 10 per 24 hours.</p>
+							</div>
+						}
 					</div>
 				}
 			}

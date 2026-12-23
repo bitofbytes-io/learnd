@@ -178,7 +178,7 @@ func TestGetReportChartsTimeByWeekInConfiguredZone(t *testing.T) {
 	}
 }
 
-func TestTakeoutRuntimeIsNotTrackedTime(t *testing.T) {
+func TestTakeoutRuntimeIsEstimatedTime(t *testing.T) {
 	h, pool := newReportTestHandler(t)
 	// An explicit re-fetch can populate runtime without telling us how long the user watched.
 	if _, err := pool.Exec(t.Context(), `
@@ -188,13 +188,20 @@ func TestTakeoutRuntimeIsNotTrackedTime(t *testing.T) {
 	}
 	const query = "?start=2026-03-09&end=2026-03-15"
 	body := serveReport(h.GetReport, "/api/reports"+query).Body.String()
-	if reportStat(t, body, "Total Entries") != "1" || reportStat(t, body, "Time Tracked") != "0 min" ||
-		strings.Contains(body, ">10 min<") || strings.Contains(body, "<svg") || !strings.Contains(body, "No time tracked in this range.") {
-		t.Fatalf("unexpected report for an untimed import: %s", body)
+	if reportStat(t, body, "Total Entries") != "1" || reportStat(t, body, "Time Tracked") != "10 min" ||
+		!strings.Contains(body, "Includes 10 min estimated") || !strings.Contains(body, "Week of Mar 9: 10 min") || strings.Contains(body, "Tag 1 YouTube") {
+		t.Fatalf("unexpected estimate for an import: %s", body)
 	}
 	records := readCSV(t, serveReport(h.ExportCSV, "/api/reports/export"+query))
-	if len(records) != 2 || records[1][5] != "" {
-		t.Fatalf("expected one import with blank time spent, got %q", records)
+	if len(records) != 2 || records[1][5] != "10" {
+		t.Fatalf("expected an estimated ten minutes, got %q", records)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE entries SET time_spent_seconds = 180"); err != nil {
+		t.Fatal(err)
+	}
+	body = serveReport(h.GetReport, "/api/reports"+query).Body.String()
+	if reportStat(t, body, "Time Tracked") != "3 min" || strings.Contains(body, "estimated") {
+		t.Fatal("logged time must replace the estimate")
 	}
 }
 

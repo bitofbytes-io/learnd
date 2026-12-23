@@ -10,10 +10,9 @@ import (
 )
 
 // Tracked time is explicit time first, then a positive runtime estimate.
-// Takeout records a viewing event, never how much of the video was watched.
 const trackedSecondsSQL = `CASE
 	WHEN time_spent_seconds > 0 THEN time_spent_seconds
-	WHEN youtube_takeout_at IS NULL AND runtime_seconds > 0 THEN runtime_seconds
+	WHEN runtime_seconds > 0 THEN runtime_seconds
 	ELSE 0 END`
 
 // ExportEntry is the CSV projection, including the key for the next page.
@@ -74,9 +73,11 @@ func (s *ActivitySnapshot) ListActivityBetween(ctx context.Context, start, end t
 
 // TagAggregation represents aggregated stats for a tag
 type TagAggregation struct {
-	Tag         string
-	Count       int
-	TimeSeconds int
+	Tag              string
+	Count            int
+	TimeSeconds      int
+	EstimatedSeconds int
+	UntaggedImports  int
 }
 
 // TypeAggregation represents aggregated stats for a source type
@@ -92,7 +93,9 @@ type TypeAggregation struct {
 // the rows gives the report totals.
 func (r *EntryRepository) AggregateByTag(ctx context.Context, start, end time.Time) ([]TagAggregation, error) {
 	query := `
-		SELECT COALESCE(tag, ''), COUNT(*), SUM(` + trackedSecondsSQL + `)
+		SELECT COALESCE(tag, ''), COUNT(*), SUM(` + trackedSecondsSQL + `),
+		       COALESCE(SUM(` + trackedSecondsSQL + `) FILTER (WHERE COALESCE(time_spent_seconds,0) <= 0), 0),
+		       COUNT(*) FILTER (WHERE ` + untaggedImportSQL + `)
 		FROM entries
 		WHERE ` + activityTimeSQL + ` >= $1 AND ` + activityTimeSQL + ` < $2
 		GROUP BY 1

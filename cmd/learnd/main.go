@@ -115,6 +115,9 @@ func run() error {
 
 	// Create server
 	srv := server.New(cfg, entryRepo, pool, sum != nil)
+	if gemini, ok := sum.(*summarizer.GeminiSummarizer); ok {
+		srv.Classifier = gemini
+	}
 
 	// Start HTTP server
 	httpServer := &http.Server{

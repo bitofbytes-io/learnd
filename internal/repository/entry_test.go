@@ -234,8 +234,8 @@ func TestAggregateByTagIncludesUntaggedInTimeOrder(t *testing.T) {
 	// Longest time first; ties fall back to count, then name.
 	want := []TagAggregation{
 		{Tag: "rust", Count: 1, TimeSeconds: 1200},
-		{Tag: "go", Count: 2, TimeSeconds: 900},
-		{Tag: "", Count: 2, TimeSeconds: 120},
+		{Tag: "go", Count: 2, TimeSeconds: 900, EstimatedSeconds: 300},
+		{Tag: "", Count: 2, TimeSeconds: 120, EstimatedSeconds: 60},
 		{Tag: "ai", Count: 1, TimeSeconds: 0},
 	}
 	if !slices.Equal(got, want) {
