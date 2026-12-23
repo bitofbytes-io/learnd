@@ -142,9 +142,15 @@ templ reportScript() {
 					}
 				});
 				reportForm.addEventListener('submit', () => clearTimeout(timer));
-				reportForm.addEventListener('htmx:afterRequest', event => {
-					if (event.detail.failed) results.textContent = 'Could not load the report. Try Generate Report again.';
-				});
+				function showFailure(event) {
+					if (event.detail.failed || event.detail.xhr.status === 0) {
+						results.textContent = event.currentTarget === reportForm
+							? 'Could not load the report. Try Generate Report again.'
+							: 'Could not confirm whether tags were saved. Generate the report again before retrying.';
+					}
+				}
+				reportForm.addEventListener('htmx:afterRequest', showFailure);
+				results.addEventListener('htmx:afterRequest', showFailure);
 			}
 
 			const bookmarklet = document.getElementById('bookmarklet');

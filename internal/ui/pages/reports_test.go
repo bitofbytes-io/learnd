@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/drywaters/learnd/internal/ui/partials"
 )
 
 func TestReportsPage(t *testing.T) {
@@ -73,4 +75,26 @@ func TestReportRefreshesOnDateEdit(t *testing.T) {
 		_, _ = io.WriteString(w, "Report through "+html.EscapeString(r.URL.Query().Get("end")))
 	})
 	assertRendered(t, dom, []string{"Report through 2025-02-14", "/api/reports/export?start=2025-01-01&amp;end=2025-02-14"}, []string{"Report through 2025-01-31"})
+}
+
+func TestTagRequestFailureClearsStaleResults(t *testing.T) {
+	page := renderPage(t, ReportsPage("2025-01-01", "2025-01-31", ""))
+	report := renderPage(t, partials.ReportResults(partials.ReportData{
+		Start: "2025-01-01", End: "2025-01-31", TagBatchSize: 1, ByTag: []partials.TagReport{{Count: 1}},
+	}))
+	page = strings.Replace(page, "</body>", `<script>
+ const results = document.getElementById('report-results');
+ results.addEventListener('htmx:afterSettle', () => results.querySelector('button').click(), {once:true});
+ </script></body>`, 1)
+	dom := visitInChrome(t, page, "/api/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, report)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/api/reports/tag-imports" || r.URL.Query().Get("start") != "2025-01-01" || r.URL.Query().Get("end") != "2025-01-31" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		http.Error(w, "failed", http.StatusInternalServerError)
+	})
+	assertRendered(t, dom, []string{">Could not confirm whether tags were saved."}, []string{"Tag 1 YouTube entry"})
 }
