@@ -40,9 +40,8 @@ func (r *EntryRepository) Create(ctx context.Context, input *model.CreateEntryIn
 // overwrite the user's title, description, or source type. Changing the summary
 // text supersedes a queued, running, or failed summary job. Marking it ok
 // prevents bulk retry, clears generated-summary provenance, and revokes any
-// claim so a late completion fails with ErrClaimLost. summary_force_refresh
-// is left as is so an outstanding refresh stays recoverable (see
-// docs/worker-rollout.md).
+// claim so a late completion fails with ErrClaimLost. See "Background workers"
+// in the README for why edits leave summary_force_refresh unchanged.
 func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input *model.UpdateEntryInput) (*model.Entry, error) {
 	// $10 names the columns the input sets.
 	set := []string{}
