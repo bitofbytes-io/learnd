@@ -2,7 +2,7 @@ package urlutil
 
 import "testing"
 
-func TestCanonicalYouTubeURL(t *testing.T) {
+func TestYouTubeVideoID(t *testing.T) {
 	t.Parallel()
 	const id = "TestVideo_1"
 	const want = "https://www.youtube.com/watch?v=" + id
@@ -17,8 +17,8 @@ func TestCanonicalYouTubeURL(t *testing.T) {
 		"https://www.youtube.com/live/" + id,
 		"https://www.youtube.com/embed/" + id,
 	} {
-		if got, ok := CanonicalYouTubeURL(candidate); !ok || got != want {
-			t.Errorf("CanonicalYouTubeURL(%q) = %q, %t; want %q, true", candidate, got, ok, want)
+		if got := YouTubeVideoID(candidate); got != id || YouTubeWatchURL(got) != want {
+			t.Errorf("YouTubeVideoID(%q) = %q, want %q", candidate, got, id)
 		}
 	}
 	for _, candidate := range []string{
@@ -39,8 +39,8 @@ func TestCanonicalYouTubeURL(t *testing.T) {
 		"https://youtu.be/short",
 		"https://youtu.be/TestVideo!1",
 	} {
-		if got, ok := CanonicalYouTubeURL(candidate); ok || got != "" {
-			t.Errorf("CanonicalYouTubeURL(%q) = %q, %t; want empty, false", candidate, got, ok)
+		if got := YouTubeVideoID(candidate); got != "" {
+			t.Errorf("YouTubeVideoID(%q) = %q, want empty", candidate, got)
 		}
 	}
 }

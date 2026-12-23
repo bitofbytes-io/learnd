@@ -110,7 +110,7 @@ func run() error {
 	}
 
 	// Initialize and start background worker
-	bgWorker := worker.New(entryRepo, enrichRegistry, sum, worker.Config{Backfill: cfg.YouTubeBackfill(sum != nil)})
+	bgWorker := worker.New(entryRepo, enrichRegistry, sum, worker.Config{})
 	bgWorker.Start(ctx)
 
 	// Create server

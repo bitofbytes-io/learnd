@@ -337,7 +337,8 @@ func TestGeminiPreservesLimitWithTruncatedResponse(t *testing.T) {
 			writeJSON(w, status, `{"error":`)
 		})
 		_, err := g.Summarize(t.Context(), testInput())
-		if !GeminiLimited(err) {
+		var apiErr genai.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != status {
 			t.Fatalf("lost status %d: %v", status, err)
 		}
 	}

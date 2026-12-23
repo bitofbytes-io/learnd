@@ -24,11 +24,18 @@ for later recovery. Explicit provider failures and processing timeouts stay fail
 A crash after a provider accepts a request may cause that request to be repeated;
 claim tokens prevent a stale response from overwriting a newer claim.
 
-## YouTube backfill rollout
+## Retiring the YouTube import and backfill tools
 
-Migration 012 adds queue indexes and a shared pacing record. Stop previous workers before starting the new image. Confirm all replicas run the new version before starting a backfill.
+Before upgrading from the version with the bulk tools, let the last run finish.
+Stop the old replicas and verify this query returns zero before deploying.
+If jobs remain, use the previous version to finish them at the configured pace.
+Keep migrations 011 and 012 installed for historical entries and rollback.
 
-For rollback, stop the new workers and leave migrations 008 and 012 installed. Older workers ignore the dedicated `backfill_pending` and `backfill_processing` statuses. Backfill jobs wait until the new version returns and any outstanding leases expire. The existing refresh procedure below still applies.
+```sql
+SELECT count(*) FROM entries
+WHERE enrichment_status IN ('backfill_pending', 'backfill_processing')
+   OR summary_status IN ('backfill_pending', 'backfill_processing');
+```
 
 ## Rollback and returning to the fixed image
 

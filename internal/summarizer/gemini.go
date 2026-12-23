@@ -2,7 +2,6 @@ package summarizer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -126,11 +125,6 @@ func (g *GeminiSummarizer) Summarize(ctx context.Context, input Input) (*model.S
 		Version:     geminiVersion,
 		GeneratedAt: time.Now().UTC(),
 	}, nil
-}
-
-func GeminiLimited(err error) bool {
-	var apiErr genai.APIError
-	return errors.As(err, &apiErr) && (apiErr.Code == http.StatusTooManyRequests || apiErr.Code == http.StatusForbidden)
 }
 
 func buildPrompt(input Input) string {

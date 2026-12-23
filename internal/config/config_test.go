@@ -35,20 +35,3 @@ func TestLoadAppTimezone(t *testing.T) {
 		})
 	}
 }
-
-func TestYouTubeBackfillInterval(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://example.invalid/learnd")
-	t.Setenv("API_TOKEN", "test-token")
-	t.Setenv("YOUTUBE_BACKFILL_INTERVAL_FILE", "")
-	for _, tc := range []struct{ raw, want string }{{"", "20s"}, {"1m", "1m0s"}, {"garbage", ""}, {"19s", ""}} {
-		t.Setenv("YOUTUBE_BACKFILL_INTERVAL", tc.raw)
-		cfg, err := Load()
-		if tc.want == "" {
-			if err == nil || !strings.Contains(err.Error(), "YOUTUBE_BACKFILL_INTERVAL") {
-				t.Errorf("invalid %q: %v", tc.raw, err)
-			}
-		} else if err != nil || cfg.YouTubeBackfill(true).Delay().String() != tc.want {
-			t.Errorf("interval %q: want %s, error %v", tc.raw, tc.want, err)
-		}
-	}
-}

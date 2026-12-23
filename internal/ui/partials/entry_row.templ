@@ -12,14 +12,13 @@ import (
 )
 
 func needsPolling(entry ui.EntryView) bool {
-	// A large import can wait hours. Only poll individual rows once claimed.
-	if entry.EnrichmentStatus == model.StatusPending || entry.EnrichmentStatus == model.StatusProcessing || entry.EnrichmentStatus == model.StatusBackfillProcessing {
+	if entry.EnrichmentStatus == model.StatusPending || entry.EnrichmentStatus == model.StatusProcessing {
 		return true
 	}
 	// Summaries are only claimed after successful enrichment and only when a
 	// summarizer is configured; otherwise they stay pending indefinitely.
 	return entry.SummaryEnabled && entry.EnrichmentStatus == model.StatusOK &&
-		(entry.SummaryStatus == model.StatusPending || entry.SummaryStatus == model.StatusProcessing || entry.SummaryStatus == model.StatusBackfillProcessing)
+		(entry.SummaryStatus == model.StatusPending || entry.SummaryStatus == model.StatusProcessing)
 }
 
 func editURL(entry ui.EntryView) string {
@@ -190,11 +189,11 @@ templ EntryRow(entry ui.EntryView) {
 // - Failed: warning (X) icon and a title containing "Enrichment failed: <error>" where <error> is the entry's EnrichmentError (empty if nil).
 templ enrichmentStatus(entry ui.EntryView) {
 	switch entry.EnrichmentStatus {
-		case model.StatusPending, model.StatusBackfillPending:
+		case model.StatusPending:
 			<span class="status-pending" title="Enrichment pending">
 				@components.ClockIcon()
 			</span>
-		case model.StatusProcessing, model.StatusBackfillProcessing:
+		case model.StatusProcessing:
 			<span class="status-pending animate-spin" title="Enriching...">
 				@components.SpinnerIcon()
 			</span>
@@ -212,11 +211,11 @@ templ enrichmentStatus(entry ui.EntryView) {
 templ summaryStatus(entry ui.EntryView) {
 	if entry.EnrichmentStatus == model.StatusOK && (entry.SummaryEnabled || entry.SummaryStatus == model.StatusFailed) {
 		switch entry.SummaryStatus {
-			case model.StatusPending, model.StatusBackfillPending:
+			case model.StatusPending:
 				<span class="status-pending opacity-50" title="Summary pending">
 					@components.LinesIcon()
 				</span>
-			case model.StatusProcessing, model.StatusBackfillProcessing:
+			case model.StatusProcessing:
 				<span class="status-pending animate-spin opacity-50" title="Summarizing...">
 					@components.SpinnerIconSmall()
 				</span>
