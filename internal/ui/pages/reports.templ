@@ -26,6 +26,8 @@ templ ReportsPage(startDate, endDate, bookmarklet string) {
 					<form
 						id="report-form"
 						hx-get="/api/reports"
+						hx-sync="this:replace"
+						hx-trigger="load, submit"
 						hx-target="#report-results"
 						hx-swap="innerHTML"
 					>
@@ -36,6 +38,7 @@ templ ReportsPage(startDate, endDate, bookmarklet string) {
 								</label>
 								<input
 									type="date"
+									required
 									id="start"
 									name="start"
 									value={ startDate }
@@ -48,6 +51,7 @@ templ ReportsPage(startDate, endDate, bookmarklet string) {
 								</label>
 								<input
 									type="date"
+									required
 									id="end"
 									name="end"
 									value={ endDate }
@@ -75,7 +79,7 @@ templ ReportsPage(startDate, endDate, bookmarklet string) {
 				<div id="report-results">
 					<div class="text-center py-12" style="color: var(--color-ink-lighter);">
 						@components.ChartIconLarge()
-						<p class="text-sm">Select a date range to generate a report.</p>
+						<p class="text-sm">Loading report…</p>
 					</div>
 				</div>
 
@@ -109,15 +113,37 @@ templ reportScript() {
 				document.getElementById('export-link').addEventListener('click', function(event) {
 					if (!reportForm.reportValidity()) event.preventDefault();
 				});
-				reportForm.addEventListener('change', function(event) {
-					this.elements.end.min = this.elements.start.value;
-					const formData = new FormData(this);
-					const params = new URLSearchParams(formData);
-					document.getElementById('export-link').href = '/api/reports/export?' + params.toString();
-
+				const results = document.getElementById('report-results');
+				const params = () => new URLSearchParams(new FormData(reportForm)).toString();
+				let previous = params();
+				let timer;
+				function updateRange() {
+					const current = params();
+					if (current === previous) return;
+					previous = current;
+					clearTimeout(timer);
+					htmx.trigger(reportForm, 'htmx:abort');
+					reportForm.elements.end.min = reportForm.elements.start.value;
+					document.getElementById('export-link').href = '/api/reports/export?' + current;
+					if (!reportForm.checkValidity()) {
+						results.textContent = 'Choose a valid date range.';
+						return;
+					}
+					results.textContent = 'Loading report…';
+					timer = setTimeout(() => {
+						if (reportForm.isConnected) reportForm.requestSubmit();
+					}, 350);
+				}
+				reportForm.addEventListener('input', updateRange);
+				reportForm.addEventListener('change', event => {
+					updateRange();
 					if (event.target instanceof HTMLInputElement && event.target.type === 'date') {
 						window.requestAnimationFrame(() => event.target.blur());
 					}
+				});
+				reportForm.addEventListener('submit', () => clearTimeout(timer));
+				reportForm.addEventListener('htmx:afterRequest', event => {
+					if (event.detail.failed) results.textContent = 'Could not load the report. Try Generate Report again.';
 				});
 			}
 

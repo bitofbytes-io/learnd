@@ -1,6 +1,12 @@
 package pages
 
-import "testing"
+import (
+	"html"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestReportsPage(t *testing.T) {
 	tests := []struct {
@@ -23,7 +29,7 @@ func TestReportsPage(t *testing.T) {
 				`id="end" name="end" value="2025-01-31"`,
 				`href="/api/reports/export?start=2025-01-01&amp;end=2025-01-31"`,
 				`<div id="report-results">`,
-				"Select a date range to generate a report.",
+				"Loading report…",
 				`action="/logout"`,
 				"Generate Report",
 			},
@@ -48,4 +54,23 @@ func TestReportsPage(t *testing.T) {
 			assertRendered(t, renderPage(t, ReportsPage(tt.start, tt.end, tt.bookmarklet)), tt.want, tt.absent)
 		})
 	}
+}
+
+func TestReportRefreshesOnDateEdit(t *testing.T) {
+	page := renderPage(t, ReportsPage("2025-01-01", "2025-01-31", ""))
+	page = strings.Replace(page, "</body>", `<script>
+ const form = document.getElementById('report-form');
+ document.getElementById('report-results').addEventListener('htmx:afterSwap', () => {
+   const end = form.elements.end;
+   end.value = '2024-12-31';
+   end.dispatchEvent(new Event('input',{bubbles:true}));
+   if (document.getElementById('report-results').textContent !== 'Choose a valid date range.') return;
+   end.value = '2025-02-14';
+   end.dispatchEvent(new Event('change',{bubbles:true}));
+ },{once:true});
+ </script></body>`, 1)
+	dom := visitInChrome(t, page, "GET /api/reports", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "Report through "+html.EscapeString(r.URL.Query().Get("end")))
+	})
+	assertRendered(t, dom, []string{"Report through 2025-02-14", "/api/reports/export?start=2025-01-01&amp;end=2025-02-14"}, []string{"Report through 2025-01-31"})
 }

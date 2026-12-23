@@ -51,27 +51,27 @@ func ReportsPage(startDate, endDate, bookmarklet string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<main class=\"max-w-4xl mx-auto px-4 py-8\"><!-- Page Title --><div class=\"mb-8\"><h1 class=\"font-display text-2xl font-semibold mb-2\" style=\"color: var(--color-ink);\">Reports</h1><p class=\"text-sm\" style=\"color: var(--color-ink-lighter);\">Review your learning activity over time.</p></div><!-- Filters Card --><div class=\"card p-6 mb-8\"><form id=\"report-form\" hx-get=\"/api/reports\" hx-target=\"#report-results\" hx-swap=\"innerHTML\"><div class=\"grid gap-4 sm:grid-cols-2 items-end\"><div class=\"min-w-[220px]\"><label for=\"start\" class=\"block text-sm font-medium mb-2\" style=\"color: var(--color-ink-light);\">Start Date</label> <input type=\"date\" id=\"start\" name=\"start\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<main class=\"max-w-4xl mx-auto px-4 py-8\"><!-- Page Title --><div class=\"mb-8\"><h1 class=\"font-display text-2xl font-semibold mb-2\" style=\"color: var(--color-ink);\">Reports</h1><p class=\"text-sm\" style=\"color: var(--color-ink-lighter);\">Review your learning activity over time.</p></div><!-- Filters Card --><div class=\"card p-6 mb-8\"><form id=\"report-form\" hx-get=\"/api/reports\" hx-sync=\"this:replace\" hx-trigger=\"load, submit\" hx-target=\"#report-results\" hx-swap=\"innerHTML\"><div class=\"grid gap-4 sm:grid-cols-2 items-end\"><div class=\"min-w-[220px]\"><label for=\"start\" class=\"block text-sm font-medium mb-2\" style=\"color: var(--color-ink-light);\">Start Date</label> <input type=\"date\" required id=\"start\" name=\"start\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(startDate).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 41, Col: 26}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 44, Col: 26}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\" class=\"input-field w-full\"></div><div class=\"min-w-[220px]\"><label for=\"end\" class=\"block text-sm font-medium mb-2\" style=\"color: var(--color-ink-light);\">End Date</label> <input type=\"date\" id=\"end\" name=\"end\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\" class=\"input-field w-full\"></div><div class=\"min-w-[220px]\"><label for=\"end\" class=\"block text-sm font-medium mb-2\" style=\"color: var(--color-ink-light);\">End Date</label> <input type=\"date\" required id=\"end\" name=\"end\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(endDate).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 53, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 57, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 			if templ_7745c5c3_Err != nil {
@@ -84,7 +84,7 @@ func ReportsPage(startDate, endDate, bookmarklet string) templ.Component {
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(startDate).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 54, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 58, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 			if templ_7745c5c3_Err != nil {
@@ -97,7 +97,7 @@ func ReportsPage(startDate, endDate, bookmarklet string) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/api/reports/export?start=" + startDate + "&end=" + endDate).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 63, Col: 75}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 67, Col: 75}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 			if templ_7745c5c3_Err != nil {
@@ -119,7 +119,7 @@ func ReportsPage(startDate, endDate, bookmarklet string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"text-sm\">Select a date range to generate a report.</p></div></div><!-- Bookmarklet: a desktop drag target, so it stays hidden on phones -->")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"text-sm\">Loading report…</p></div></div><!-- Bookmarklet: a desktop drag target, so it stays hidden on phones -->")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -131,7 +131,7 @@ func ReportsPage(startDate, endDate, bookmarklet string) templ.Component {
 				var templ_7745c5c3_Var7 string
 				templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(bookmarklet)).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 88, Col: 40}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/ui/pages/reports.templ`, Line: 92, Col: 40}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 				if templ_7745c5c3_Err != nil {
@@ -177,7 +177,7 @@ func reportScript() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<script>\n\t\t// Block-scoped so the script can run again after htmx navigates back here.\n\t\t{\n\t\t\tconst reportForm = document.getElementById('report-form');\n\t\t\tif (reportForm) {\n\t\t\t\tdocument.getElementById('export-link').addEventListener('click', function(event) {\n\t\t\t\t\tif (!reportForm.reportValidity()) event.preventDefault();\n\t\t\t\t});\n\t\t\t\treportForm.addEventListener('change', function(event) {\n\t\t\t\t\tthis.elements.end.min = this.elements.start.value;\n\t\t\t\t\tconst formData = new FormData(this);\n\t\t\t\t\tconst params = new URLSearchParams(formData);\n\t\t\t\t\tdocument.getElementById('export-link').href = '/api/reports/export?' + params.toString();\n\n\t\t\t\t\tif (event.target instanceof HTMLInputElement && event.target.type === 'date') {\n\t\t\t\t\t\twindow.requestAnimationFrame(() => event.target.blur());\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t}\n\n\t\t\tconst bookmarklet = document.getElementById('bookmarklet');\n\t\t\tif (bookmarklet) {\n\t\t\t\t// Clicking it here would only capture this page; it is meant to be dragged.\n\t\t\t\tbookmarklet.addEventListener('click', (event) => event.preventDefault());\n\t\t\t}\n\t\t}\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<script>\n\t\t// Block-scoped so the script can run again after htmx navigates back here.\n\t\t{\n\t\t\tconst reportForm = document.getElementById('report-form');\n\t\t\tif (reportForm) {\n\t\t\t\tdocument.getElementById('export-link').addEventListener('click', function(event) {\n\t\t\t\t\tif (!reportForm.reportValidity()) event.preventDefault();\n\t\t\t\t});\n\t\t\t\tconst results = document.getElementById('report-results');\n\t\t\t\tconst params = () => new URLSearchParams(new FormData(reportForm)).toString();\n\t\t\t\tlet previous = params();\n\t\t\t\tlet timer;\n\t\t\t\tfunction updateRange() {\n\t\t\t\t\tconst current = params();\n\t\t\t\t\tif (current === previous) return;\n\t\t\t\t\tprevious = current;\n\t\t\t\t\tclearTimeout(timer);\n\t\t\t\t\thtmx.trigger(reportForm, 'htmx:abort');\n\t\t\t\t\treportForm.elements.end.min = reportForm.elements.start.value;\n\t\t\t\t\tdocument.getElementById('export-link').href = '/api/reports/export?' + current;\n\t\t\t\t\tif (!reportForm.checkValidity()) {\n\t\t\t\t\t\tresults.textContent = 'Choose a valid date range.';\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n\t\t\t\t\tresults.textContent = 'Loading report…';\n\t\t\t\t\ttimer = setTimeout(() => {\n\t\t\t\t\t\tif (reportForm.isConnected) reportForm.requestSubmit();\n\t\t\t\t\t}, 350);\n\t\t\t\t}\n\t\t\t\treportForm.addEventListener('input', updateRange);\n\t\t\t\treportForm.addEventListener('change', event => {\n\t\t\t\t\tupdateRange();\n\t\t\t\t\tif (event.target instanceof HTMLInputElement && event.target.type === 'date') {\n\t\t\t\t\t\twindow.requestAnimationFrame(() => event.target.blur());\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t\treportForm.addEventListener('submit', () => clearTimeout(timer));\n\t\t\t\treportForm.addEventListener('htmx:afterRequest', event => {\n\t\t\t\t\tif (event.detail.failed) results.textContent = 'Could not load the report. Try Generate Report again.';\n\t\t\t\t});\n\t\t\t}\n\n\t\t\tconst bookmarklet = document.getElementById('bookmarklet');\n\t\t\tif (bookmarklet) {\n\t\t\t\t// Clicking it here would only capture this page; it is meant to be dragged.\n\t\t\t\tbookmarklet.addEventListener('click', (event) => event.preventDefault());\n\t\t\t}\n\t\t}\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

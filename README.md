@@ -64,7 +64,9 @@ The dashboard, reports and CSV date filters use the activity time when present a
 
 With YouTube enrichment enabled, direct YouTube video links use the Data API. A link to another website that contains a YouTube URL in its query is still a link to that website. The web enricher fetches the submitted public page, including its query string, without the YouTube API key.
 
-Previously imported YouTube entries retain their watch times, descriptions and summaries. Takeout recorded when you watched a video. Reports leave time spent blank unless you enter it, even when Learnd knows the video duration.
+Previously imported YouTube entries retain their watch times, descriptions and summaries. Takeout recorded when you watched a video. Reports refresh when you change either date. Reports and CSV use positive logged time first, then the full duration as an estimate, including for imports. The report shows how much of the total is estimated. This never changes your saved time or implies you watched the full video.
+
+With Gemini enabled, the Untagged row offers one batch at a time for untagged YouTube imports in the selected range. Each click sends up to 20 titles and summaries to Gemini for an ai, security or tech tag. Entries edited during the request are skipped. All replicas share a limit of one classification request per 30 seconds and ten in any 24 hours. A failed request counts toward the limit and leaves a 15-minute cooldown. There are no automatic retries or background classification jobs. Other uses of the same API key, including summaries, still consume provider quota.
 
 ## Retrying failed jobs
 

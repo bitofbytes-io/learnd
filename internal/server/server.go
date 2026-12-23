@@ -18,6 +18,7 @@ type Server struct {
 	entryRepo      *repository.EntryRepository
 	db             handler.Pinger
 	summaryEnabled bool
+	Classifier     handler.VideoClassifier
 }
 
 // New creates a new Server
@@ -83,6 +84,10 @@ func (s *Server) Router() http.Handler {
 
 		// Report handler
 		reportHandler := handler.NewReportHandler(s.entryRepo, s.cfg.Location)
+		if s.Classifier != nil {
+			reportHandler.Classifier = s.Classifier
+			r.Post("/api/reports/tag-imports", reportHandler.TagImports)
+		}
 		r.Get("/reports", reportHandler.ReportsPage)
 		r.Get("/api/reports", reportHandler.GetReport)
 		r.Get("/api/reports/export", reportHandler.ExportCSV)
