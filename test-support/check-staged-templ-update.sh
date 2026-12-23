@@ -33,43 +33,14 @@ reject_unusual_path() {
   esac
 }
 
-name_status="$(git diff --cached --name-status --no-renames)"
 raw="$(git diff --cached --raw --no-renames)"
 
-name_count=0
-while IFS=$'\t' read -r status path extra; do
-  if [ -z "${status}" ]; then
-    continue
-  fi
-  if [ -n "${extra:-}" ] || [ -z "${path}" ]; then
-    echo "Staged diff has a rename, copy, or unexpected path: ${status} ${path} ${extra:-}" >&2
-    exit 1
-  fi
-  reject_unusual_path "${path}"
-  case "${status}" in
-    A|M) ;;
-    *)
-      echo "Staged diff status ${status} is not an add or modification (${path})" >&2
-      exit 1
-      ;;
-  esac
-  if ! allowed_path "${path}"; then
-    echo "Staged diff touches ${path}" >&2
-    exit 1
-  fi
-  name_count=$((name_count + 1))
-done <<< "${name_status}"
-
-if [ "${name_count}" -eq 0 ]; then
+if [ -z "${raw}" ]; then
   echo "Staged diff is empty" >&2
   exit 1
 fi
 
-raw_count=0
 while IFS=$'\t' read -r meta path extra; do
-  if [ -z "${meta}" ]; then
-    continue
-  fi
   if [ -n "${extra:-}" ] || [ -z "${path}" ]; then
     echo "Staged diff has a rename, copy, or unexpected path: ${meta} ${path} ${extra:-}" >&2
     exit 1
@@ -107,10 +78,4 @@ while IFS=$'\t' read -r meta path extra; do
       fi
       ;;
   esac
-  raw_count=$((raw_count + 1))
 done <<< "${raw}"
-
-if [ "${raw_count}" -ne "${name_count}" ]; then
-  echo "Staged name-status and raw diffs disagree (${name_count} vs ${raw_count})" >&2
-  exit 1
-fi
