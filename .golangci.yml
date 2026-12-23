@@ -10,7 +10,11 @@ linters:
     - ineffassign
     - gosec
   exclusions:
-    generated: strict
+    # Templ copies handwritten Go helpers into generated files. Keep govet active there.
+    generated: disable
+    rules:
+      - path: '_templ\.go$'
+        linters: [errcheck, staticcheck, ineffassign, gosec]
     presets: []
 formatters:
   enable:

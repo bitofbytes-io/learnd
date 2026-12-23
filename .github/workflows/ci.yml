@@ -54,10 +54,8 @@ jobs:
         run: make tail-prod
       - name: Test every package with the race detector, including PostgreSQL regressions
         run: make test
-      - name: Vet and build
-        run: |
-          go vet ./...
-          go build ./cmd/learnd
+      - name: Build
+        run: go build ./cmd/learnd
 
   build-and-trigger:
     # workflow_dispatch retests a Renovate follow-up. It is not a push, so it
