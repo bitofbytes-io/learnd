@@ -42,18 +42,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Generate templates with the pinned version
-        run: |
-          make templ
-          make check-templ
-      - name: Format and static analysis
-        run: make lint
-      - name: Check for reachable vulnerabilities
-        run: make vuln
-      - name: Build stylesheet with the pinned Tailwind release
-        run: make tail-prod
-      - name: Test every package with the race detector, including PostgreSQL regressions
-        run: make test
+      - name: Generate templates, lint, check vulnerabilities, build CSS and run race tests
+        run: make templ lint vuln tail-prod test
       - name: Build
         run: go build ./cmd/learnd
 

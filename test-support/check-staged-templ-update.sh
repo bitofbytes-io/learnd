@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Reject a staged diff unless every entry is a regular-file add or
-# modification of go.mod, go.sum, or *_templ.go.
-#
-# *_templ.go is tracked, so regeneration may update those files. Deletions
-# are rejected: this job only refreshes module checksums and generated
-# templ output.
+# modification of go.mod or go.sum.
 #
 # git apply --numstat is not enough: a rename is reported only under its
 # destination, and a symlink keeps the same path. Inspect the index after
@@ -16,7 +12,7 @@ set -euo pipefail
 
 allowed_path() {
   case "$1" in
-    go.mod|go.sum|*_templ.go) return 0 ;;
+    go.mod|go.sum) return 0 ;;
     *) return 1 ;;
   esac
 }
