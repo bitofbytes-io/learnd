@@ -6,16 +6,6 @@ import (
 	"strings"
 )
 
-// CanonicalYouTubeURL returns the canonical watch URL for a supported video
-// link. It never follows redirects, uses DNS, or keeps tracking parameters.
-func CanonicalYouTubeURL(raw string) (string, bool) {
-	id := YouTubeVideoID(raw)
-	if id == "" {
-		return "", false
-	}
-	return YouTubeWatchURL(id), true
-}
-
 func YouTubeWatchURL(id string) string { return "https://www.youtube.com/watch?v=" + id }
 
 var videoIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{11}$`)

@@ -22,14 +22,11 @@ const (
 type ProcessingStatus string
 
 const (
-	// Dedicated statuses keep older workers from claiming paced jobs.
-	StatusBackfillPending    ProcessingStatus = "backfill_pending"
-	StatusBackfillProcessing ProcessingStatus = "backfill_processing"
-	StatusPending            ProcessingStatus = "pending"
-	StatusProcessing         ProcessingStatus = "processing"
-	StatusOK                 ProcessingStatus = "ok"
-	StatusFailed             ProcessingStatus = "failed"
-	StatusSkipped            ProcessingStatus = "skipped"
+	StatusPending    ProcessingStatus = "pending"
+	StatusProcessing ProcessingStatus = "processing"
+	StatusOK         ProcessingStatus = "ok"
+	StatusFailed     ProcessingStatus = "failed"
+	StatusSkipped    ProcessingStatus = "skipped"
 )
 
 // Entry represents a learning log entry
@@ -38,7 +35,7 @@ type Entry struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	OccurredAt       *time.Time // optional watched/listened instant; never changes CreatedAt
-	YouTubeTakeoutAt *time.Time // original instant, retained for idempotent imports
+	YouTubeTakeoutAt *time.Time // original imported watch time, independent of activity edits
 
 	// User input
 	SourceURL        string

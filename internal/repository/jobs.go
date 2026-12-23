@@ -28,20 +28,11 @@ type JobClaim struct {
 	Entry        model.Entry
 	Token        uuid.UUID
 	ForceRefresh bool
-	Backfill     bool
 }
 
 // ClaimJob locks and claims one eligible entry in a single statement. No connection
 // remains checked out after the returned snapshot has been scanned.
 func (r *EntryRepository) ClaimJob(ctx context.Context, kind JobKind) (*JobClaim, error) {
-	return claimJob(ctx, r.pool, kind, false)
-}
-
-type jobQuerier interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-func claimJob(ctx context.Context, db jobQuerier, kind JobKind, backfill bool) (*JobClaim, error) {
 	if kind != EnrichmentJob && kind != SummaryJob {
 		return nil, fmt.Errorf("invalid job kind %q", kind)
 	}
@@ -49,24 +40,19 @@ func claimJob(ctx context.Context, db jobQuerier, kind JobKind, backfill bool) (
 	if kind == SummaryJob {
 		prerequisite = "AND enrichment_status = 'ok'"
 	}
-	pending, processing := model.StatusPending, model.StatusProcessing
-	if backfill {
-		pending, processing = model.StatusBackfillPending, model.StatusBackfillProcessing
-	}
-	// Use the fixed status literals so PostgreSQL can use each queue's partial indexes.
 	query := fmt.Sprintf(`
  WITH candidate AS (
    SELECT id FROM entries
-   WHERE (%[1]s_status = '%[3]s' OR (%[1]s_status = '%[4]s'
+   WHERE (%[1]s_status = 'pending' OR (%[1]s_status = 'processing'
      AND (%[1]s_lease_expires_at IS NULL OR %[1]s_lease_expires_at <= NOW()))) %[2]s
    ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
  )
- UPDATE entries e SET %[1]s_status = '%[4]s', %[1]s_error = NULL,
+ UPDATE entries e SET %[1]s_status = 'processing', %[1]s_error = NULL,
    %[1]s_claim_token = $1, %[1]s_lease_expires_at = NOW() + $2 * INTERVAL '1 second'
  FROM candidate c WHERE e.id = c.id
- RETURNING e.id, e.source_url, e.canonical_url, e.title, e.description, e.source_type, e.tag, e.summary_force_refresh`, kind, prerequisite, pending, processing)
-	claim := &JobClaim{Token: uuid.New(), Backfill: backfill}
-	err := db.QueryRow(ctx, query, claim.Token, JobLease.Seconds()).Scan(
+ RETURNING e.id, e.source_url, e.canonical_url, e.title, e.description, e.source_type, e.tag, e.summary_force_refresh`, kind, prerequisite)
+	claim := &JobClaim{Token: uuid.New()}
+	err := r.pool.QueryRow(ctx, query, claim.Token, JobLease.Seconds()).Scan(
 		&claim.Entry.ID, &claim.Entry.SourceURL, &claim.Entry.CanonicalURL, &claim.Entry.Title,
 		&claim.Entry.Description, &claim.Entry.SourceType, &claim.Entry.Tag, &claim.ForceRefresh)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -86,20 +72,13 @@ func (r *EntryRepository) FinishJob(ctx context.Context, kind JobKind, claim *Jo
 	if status != model.StatusPending && status != model.StatusFailed && status != model.StatusSkipped {
 		return fmt.Errorf("invalid terminal status %q", status)
 	}
-	if claim.Backfill && status == model.StatusPending {
-		status = model.StatusBackfillPending
-	}
-	extra := ""
+	timestampUpdate := ""
 	if kind == EnrichmentJob {
-		// A failed fetch blocks its dependent summary. A manual retry of the
-		// fetch can still unblock the pending summary.
-		extra = `, enriched_at = CASE WHEN $3 = 'failed' THEN NOW() ELSE enriched_at END,
-        summary_status = CASE WHEN $3 IN ('failed','skipped') AND summary_status = 'backfill_pending'
-            THEN 'pending' ELSE summary_status END`
+		timestampUpdate = ", enriched_at = CASE WHEN $3 = 'failed' THEN NOW() ELSE enriched_at END"
 	}
 	query := fmt.Sprintf(`UPDATE entries SET %[1]s_status = $3, %[1]s_error = $4,
  %[1]s_claim_token = NULL, %[1]s_lease_expires_at = NULL %[2]s
- WHERE id = $1 AND %[1]s_status IN ('processing', 'backfill_processing') AND %[1]s_claim_token = $2 AND %[1]s_lease_expires_at > clock_timestamp()`, kind, extra)
+ WHERE id = $1 AND %[1]s_status = 'processing' AND %[1]s_claim_token = $2 AND %[1]s_lease_expires_at > clock_timestamp()`, kind, timestampUpdate)
 	result, err := r.pool.Exec(ctx, query, claim.Entry.ID, claim.Token, status, message)
 	if err != nil {
 		return fmt.Errorf("finish %s: %w", kind, err)
@@ -126,7 +105,7 @@ func (r *EntryRepository) CompleteEnrichment(ctx context.Context, claim *JobClai
  published_at = $8, runtime_seconds = $9, metadata_json = $10,
  enrichment_status = 'ok', enrichment_error = NULL, enriched_at = NOW(),
  enrichment_claim_token = NULL, enrichment_lease_expires_at = NULL
- WHERE id = $1 AND enrichment_status IN ('processing', 'backfill_processing') AND enrichment_claim_token = $2
+ WHERE id = $1 AND enrichment_status = 'processing' AND enrichment_claim_token = $2
  AND enrichment_lease_expires_at > clock_timestamp()`, claim.Entry.ID, claim.Token,
 		result.CanonicalURL, result.Domain, result.SourceType, result.Title, result.Description,
 		result.PublishedAt, result.RuntimeSeconds, result.MetadataJSON,
@@ -163,7 +142,7 @@ func (r *EntryRepository) CompleteSummary(ctx context.Context, claim *JobClaim, 
  summary_model = $5, summary_version = $6, summary_generated_at = $7,
  summary_status = 'ok', summary_error = NULL, summary_force_refresh = FALSE,
  summary_claim_token = NULL, summary_lease_expires_at = NULL
- WHERE id = $1 AND summary_status IN ('processing', 'backfill_processing') AND summary_claim_token = $2
+ WHERE id = $1 AND summary_status = 'processing' AND summary_claim_token = $2
  AND summary_lease_expires_at > clock_timestamp()`, claim.Entry.ID, claim.Token,
 		result.Text, result.Provider, result.Model, result.Version, result.GeneratedAt)
 	if err != nil {
