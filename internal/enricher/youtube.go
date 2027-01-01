@@ -116,11 +116,6 @@ func (e *YouTubeEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 		Description:    truncateDescription(snippet.Description),
 		PublishedAt:    publishedAt,
 		RuntimeSeconds: runtimeSeconds,
-		Metadata: map[string]interface{}{
-			"channel_title": snippet.ChannelTitle,
-			"channel_id":    snippet.ChannelID,
-			"video_id":      videoID,
-		},
 	}, nil
 }
 
@@ -148,11 +143,9 @@ type youtubeVideoItem struct {
 }
 
 type youtubeSnippet struct {
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	ChannelTitle string `json:"channelTitle"`
-	ChannelID    string `json:"channelId"`
-	PublishedAt  string `json:"publishedAt"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	PublishedAt string `json:"publishedAt"`
 }
 
 type youtubeContentDetails struct {

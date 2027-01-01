@@ -115,7 +115,6 @@ type EnrichmentResult struct {
 	Description    string
 	PublishedAt    *time.Time
 	RuntimeSeconds *int
-	MetadataJSON   []byte
 }
 
 // ResetEnrichment resets enrichment status to pending

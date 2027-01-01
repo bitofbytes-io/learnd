@@ -34,11 +34,12 @@ func TestWebSourceType(t *testing.T) {
 		if got.SourceType != tt.want {
 			t.Errorf("%s: SourceType = %q, want %q", u, got.SourceType, tt.want)
 		}
-		hasRuntime := got.RuntimeSeconds != nil
-		_, hasTime := got.Metadata["read_time_seconds"]
-		_, hasWords := got.Metadata["word_count"]
-		if hasRuntime != tt.wantReadTime || hasTime != tt.wantReadTime || hasWords != tt.wantReadTime {
-			t.Errorf("%s: want reading estimate = %t, got %+v", u, tt.wantReadTime, got)
+		if tt.wantReadTime {
+			if got.RuntimeSeconds == nil || *got.RuntimeSeconds != 60 {
+				t.Errorf("%s: expected a 60-second reading estimate", u)
+			}
+		} else if got.RuntimeSeconds != nil {
+			t.Errorf("%s: unexpected reading estimate of %d seconds", u, *got.RuntimeSeconds)
 		}
 	}
 }
@@ -48,21 +49,20 @@ func TestEstimateReadingTimeSeconds(t *testing.T) {
 
 	minute := strings.Repeat("word ", readingWordsPerMinute)
 	for _, tt := range []struct {
-		name, markup   string
-		seconds, words int
+		name, markup string
+		seconds      int
 	}{
-		{"prefers article", "<div>Other text</div><article>" + minute + "</article>", 60, readingWordsPerMinute},
-		{"ignores non-content", "<body><style>css</style><script>js</script><nav>menu</nav><p>Some text</p>", 60, 2},
-		{"rounds up", "<main>" + minute + "more</main>", 120, readingWordsPerMinute + 1},
+		{"prefers article", "<div>Other text</div><article>" + minute + "</article>", 60},
+		{"ignores non-content", "<body><style>css</style><script>js</script><nav>menu</nav>", 0},
+		{"rounds up", "<main>" + minute + "more</main>", 120},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			doc, err := html.Parse(strings.NewReader(tt.markup))
 			if err != nil {
 				t.Fatal(err)
 			}
-			seconds, words := estimateReadingTimeSeconds(doc)
-			if seconds != tt.seconds || words != tt.words {
-				t.Fatalf("got %d seconds, %d words, want %d seconds, %d words", seconds, words, tt.seconds, tt.words)
+			if seconds := estimateReadingTimeSeconds(doc); seconds != tt.seconds {
+				t.Fatalf("got %d seconds, want %d seconds", seconds, tt.seconds)
 			}
 		})
 	}
@@ -101,7 +101,7 @@ func TestExtractMetadataCanonicalURL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := &Result{CanonicalURL: pageURL.String(), Metadata: map[string]interface{}{}}
+			result := &Result{CanonicalURL: pageURL.String()}
 
 			extractMetadata(doc, pageURL, result)
 

@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -132,20 +131,12 @@ func (w *Worker) enrich(parent context.Context, claim *repository.JobClaim) {
 		w.finishError(parent, repository.EnrichmentJob, claim, err)
 		return
 	}
-	var metadata []byte
-	if len(result.Metadata) > 0 {
-		metadata, err = json.Marshal(result.Metadata)
-		if err != nil {
-			slog.Warn("marshal enrichment metadata", "id", claim.Entry.ID, "error", err)
-			metadata = nil
-		}
-	}
 	saveCtx, cancelSave := context.WithTimeout(parent, 5*time.Second)
 	defer cancelSave()
 	err = w.entryRepo.CompleteEnrichment(saveCtx, claim, &repository.EnrichmentResult{
 		CanonicalURL: result.CanonicalURL, Domain: result.Domain, SourceType: result.SourceType,
 		Title: sanitizeUTF8(result.Title), Description: sanitizeUTF8(result.Description),
-		PublishedAt: result.PublishedAt, RuntimeSeconds: result.RuntimeSeconds, MetadataJSON: metadata,
+		PublishedAt: result.PublishedAt, RuntimeSeconds: result.RuntimeSeconds,
 	})
 	w.saved(parent, repository.EnrichmentJob, claim, metrics.ResultSuccess, err)
 }

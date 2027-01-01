@@ -49,28 +49,24 @@ func webResult(doc *html.Node, sourceURL, pageURL *url.URL) *Result {
 	result := &Result{
 		CanonicalURL: pageURL.String(), // Follow redirects
 		Domain:       sourceURL.Hostname(),
-		Metadata:     make(map[string]interface{}),
 	}
 
-	extractMetadata(doc, pageURL, result)
-	ogType, _ := result.Metadata["og_type"].(string)
+	ogType := extractMetadata(doc, pageURL, result)
 	result.SourceType = classifySourceType(sourceURL, ogType)
 
 	if result.RuntimeSeconds == nil && shouldEstimateReadTime(result.SourceType) {
-		seconds, words := estimateReadingTimeSeconds(doc)
-		if seconds > 0 {
+		if seconds := estimateReadingTimeSeconds(doc); seconds > 0 {
 			result.RuntimeSeconds = &seconds
-			result.Metadata["read_time_seconds"] = seconds
-			result.Metadata["word_count"] = words
 		}
 	}
 
 	return result
 }
 
-// extractMetadata walks the HTML tree and extracts title, description, etc.
+// extractMetadata fills result and returns og:type for source classification.
 // pageURL is the final fetched URL, used to resolve and vet the canonical link.
-func extractMetadata(doc *html.Node, pageURL *url.URL, result *Result) {
+func extractMetadata(doc *html.Node, pageURL *url.URL, result *Result) string {
+	var ogType string
 	for n := range doc.Descendants() {
 		if n.Type != html.ElementNode {
 			continue
@@ -83,7 +79,7 @@ func extractMetadata(doc *html.Node, pageURL *url.URL, result *Result) {
 		case "meta":
 			name, property, content := extractMeta(n, result)
 			if property == "og:type" {
-				result.Metadata["og_type"] = content
+				ogType = content
 			}
 			if name == "description" && result.Description == "" {
 				result.Description = content
@@ -105,6 +101,7 @@ func extractMetadata(doc *html.Node, pageURL *url.URL, result *Result) {
 			}
 		}
 	}
+	return ogType
 }
 
 // resolveCanonicalURL resolves a <link rel=canonical> href against the fetched
@@ -155,15 +152,10 @@ func shouldEstimateReadTime(sourceType model.SourceType) bool {
 	}
 }
 
-func estimateReadingTimeSeconds(doc *html.Node) (int, int) {
-	root := findPrimaryContentNode(doc)
-	words := countWords(root)
-	if words == 0 {
-		return 0, 0
-	}
-
+func estimateReadingTimeSeconds(doc *html.Node) int {
+	words := countWords(findPrimaryContentNode(doc))
 	minutes := (words + readingWordsPerMinute - 1) / readingWordsPerMinute
-	return minutes * 60, words
+	return minutes * 60
 }
 
 func findPrimaryContentNode(doc *html.Node) *html.Node {
