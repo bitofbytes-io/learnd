@@ -31,11 +31,9 @@ const (
 
 // Entry represents a learning log entry
 type Entry struct {
-	ID               uuid.UUID
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	OccurredAt       *time.Time // optional watched/listened instant; never changes CreatedAt
-	YouTubeTakeoutAt *time.Time // original imported watch time, independent of activity edits
+	ID         uuid.UUID
+	CreatedAt  time.Time
+	OccurredAt *time.Time // optional watched/listened instant; never changes CreatedAt
 
 	// User input
 	SourceURL        string
@@ -46,28 +44,21 @@ type Entry struct {
 	Notes            *string
 
 	// Enriched fields
-	CanonicalURL   *string
+	CanonicalURL   *string // loaded only for worker claims
 	Domain         *string
 	SourceType     SourceType
 	Title          *string
 	Description    *string
-	PublishedAt    *time.Time
 	RuntimeSeconds *int
-	MetadataJSON   []byte
 
 	// Enrichment status
 	EnrichmentStatus ProcessingStatus
 	EnrichmentError  *string
-	EnrichedAt       *time.Time
 
 	// Summary fields
-	SummaryText        *string
-	SummaryStatus      ProcessingStatus
-	SummaryError       *string
-	SummaryProvider    *string
-	SummaryModel       *string
-	SummaryVersion     *string
-	SummaryGeneratedAt *time.Time
+	SummaryText   *string
+	SummaryStatus ProcessingStatus
+	SummaryError  *string
 }
 
 // ActivityTime is the watched/listened instant, falling back to when this entry was saved.

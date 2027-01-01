@@ -139,7 +139,6 @@ func createTestEntry(id uuid.UUID) *model.Entry {
 	return &model.Entry{
 		ID:               id,
 		CreatedAt:        time.Now(),
-		UpdatedAt:        time.Now(),
 		SourceURL:        "https://example.com/test/",
 		NormalizedURL:    "https://example.com/test",
 		Tag:              new("test"),

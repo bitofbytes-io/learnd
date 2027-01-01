@@ -454,6 +454,19 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		}
 	}
 	editTitleAndType := func(in *model.UpdateEntryInput) { in.Title = model.Some(&userText); in.SourceType = &userType }
+	assertNoSummaryProvenance := func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+		t.Helper()
+		var cleared bool
+		err := pool.QueryRow(ctx, `SELECT summary_provider IS NULL AND summary_model IS NULL
+			AND summary_version IS NULL AND summary_generated_at IS NULL
+			FROM entries WHERE id = $1`, id).Scan(&cleared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cleared {
+			t.Fatal("stale generated-summary provenance kept on user summary")
+		}
+	}
 	assertEnriched := func(t *testing.T, repo *EntryRepository, id uuid.UUID) {
 		t.Helper()
 		entry := testdb.RequireEntry(t, repo, id)
@@ -543,9 +556,7 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 		if entry.SummaryText == nil || *entry.SummaryText != userText || entry.SummaryStatus != model.StatusOK {
 			t.Fatalf("summary=%v status=%s, want user summary and ok", entry.SummaryText, entry.SummaryStatus)
 		}
-		if entry.SummaryProvider != nil || entry.SummaryModel != nil || entry.SummaryVersion != nil || entry.SummaryGeneratedAt != nil {
-			t.Fatal("stale generated-summary provenance kept on user summary")
-		}
+		assertNoSummaryProvenance(t, pool, id)
 		var force bool
 		if err := pool.QueryRow(ctx, `SELECT summary_force_refresh FROM entries WHERE id = $1`, id).Scan(&force); err != nil || !force {
 			t.Fatalf("force refresh marker lost: %t %v", force, err)
@@ -607,9 +618,10 @@ func TestUserEditsSurviveWorkerCompletion(t *testing.T) {
 			t.Fatalf("summary=%v notes=%v, want worker summary and user notes", entry.SummaryText, entry.Notes)
 		}
 		entry, err = repo.Update(ctx, id, &model.UpdateEntryInput{SummaryText: model.Some(&userText)})
-		if err != nil || entry == nil || entry.SummaryProvider != nil || entry.SummaryModel != nil || entry.SummaryVersion != nil || entry.SummaryGeneratedAt != nil {
-			t.Fatalf("manual edit kept generated provenance: %v %v", entry, err)
+		if err != nil || entry == nil {
+			t.Fatalf("manual edit: %v %v", entry, err)
 		}
+		assertNoSummaryProvenance(t, pool, id)
 	})
 }
 

@@ -94,9 +94,15 @@ func TestSummaryCacheHitSkipsProvider(t *testing.T) {
 	}}
 	New(repo, nil, provider, Config{}).process(t.Context(), repository.SummaryJob)
 	entry := testdb.RequireEntry(t, repo, id)
-	if entry.SummaryStatus != model.StatusOK || entry.SummaryText == nil || *entry.SummaryText != "from cache" ||
-		entry.SummaryModel == nil || *entry.SummaryModel != "cached-model" {
+	if entry.SummaryStatus != model.StatusOK || entry.SummaryText == nil || *entry.SummaryText != "from cache" {
 		t.Fatalf("cached summary was not saved: %+v", entry)
+	}
+	var summaryModel string
+	if err := pool.QueryRow(t.Context(), `SELECT summary_model FROM entries WHERE id = $1`, id).Scan(&summaryModel); err != nil {
+		t.Fatal(err)
+	}
+	if summaryModel != "cached-model" {
+		t.Fatalf("summary_model = %q, want cached-model", summaryModel)
 	}
 }
 
