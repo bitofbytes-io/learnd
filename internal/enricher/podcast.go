@@ -15,11 +15,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-var (
-	// Apple Podcasts URL patterns
-	podcastIDPattern = regexp.MustCompile(`/id(\d+)`)
-	episodeIDPattern = regexp.MustCompile(`[?&]i=(\d+)`)
-)
+var podcastIDPattern = regexp.MustCompile(`/id(\d+)`)
 
 // PodcastEnricher extracts metadata from Apple Podcasts URLs
 type PodcastEnricher struct {
@@ -50,17 +46,6 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 		return nil, fmt.Errorf("unsupported host: %s", parsedURL.Hostname())
 	}
 
-	// Extract podcast and episode IDs
-	podcastID := ""
-	if matches := podcastIDPattern.FindStringSubmatch(rawURL); len(matches) > 1 {
-		podcastID = matches[1]
-	}
-
-	episodeID := ""
-	if matches := episodeIDPattern.FindStringSubmatch(rawURL); len(matches) > 1 {
-		episodeID = matches[1]
-	}
-
 	doc, pageURL, err := fetchHTML(ctx, e.client, parsedURL, http.Header{
 		"User-Agent":      {"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
 		"Accept-Language": {"en-US,en;q=0.9"},
@@ -73,15 +58,15 @@ func (e *PodcastEnricher) Enrich(ctx context.Context, rawURL string) (*Result, e
 		CanonicalURL: pageURL.String(),
 		Domain:       parsedURL.Hostname(),
 		SourceType:   model.SourceTypePodcast,
-		Metadata: map[string]any{
-			"podcast_id": podcastID,
-			"episode_id": episodeID,
-		},
 	}
 
 	// Extract metadata from HTML
 	extractPodcastMetadata(doc, result)
 	if result.RuntimeSeconds == nil {
+		podcastID := ""
+		if matches := podcastIDPattern.FindStringSubmatch(rawURL); len(matches) > 1 {
+			podcastID = matches[1]
+		}
 		slog.Debug("podcast duration not found", "podcast_id", podcastID)
 	}
 

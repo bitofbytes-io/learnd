@@ -16,7 +16,6 @@ type Result struct {
 	Description    string
 	PublishedAt    *time.Time
 	RuntimeSeconds *int
-	Metadata       map[string]interface{}
 }
 
 // Enricher extracts metadata from URLs
