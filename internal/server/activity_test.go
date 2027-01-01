@@ -81,12 +81,25 @@ func TestActivityTimeWithHistoricalYouTubeEntries(t *testing.T) {
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("entries = %v, %v", entries, err)
 	}
+	assertTakeoutTime := func(original model.Entry) {
+		t.Helper()
+		var takeoutAt time.Time
+		if err := pool.QueryRow(ctx, `SELECT youtube_takeout_at FROM entries WHERE id = $1`, original.ID).Scan(&takeoutAt); err != nil {
+			t.Fatal(err)
+		}
+		if !takeoutAt.Equal(*original.OccurredAt) {
+			t.Fatalf("youtube_takeout_at = %v, want %v", takeoutAt, original.OccurredAt)
+		}
+	}
 	for i, entry := range entries {
 		if entry.OccurredAt == nil || entry.OccurredAt.Second() != 3-i || entry.CreatedAt.Equal(*entry.OccurredAt) {
 			t.Fatalf("entry out of order or activity and creation were conflated: %+v", entry)
 		}
-		if i > 0 && (entry.YouTubeTakeoutAt == nil || entry.TimeSpentSeconds != nil ||
-			entry.EnrichmentStatus != model.StatusOK || entry.SummaryStatus != model.StatusOK) {
+		if i == 0 {
+			continue
+		}
+		assertTakeoutTime(entry)
+		if entry.TimeSpentSeconds != nil || entry.EnrichmentStatus != model.StatusOK || entry.SummaryStatus != model.StatusOK {
 			t.Fatalf("unexpected historical watch: %+v", entry)
 		}
 	}
@@ -104,11 +117,11 @@ func TestActivityTimeWithHistoricalYouTubeEntries(t *testing.T) {
 	editPath := "/api/entries/" + entries[2].ID.String()
 	assertContent(form(http.MethodPut, editPath, url.Values{"occurred_at": {"2026-01-03T08:00:00Z"}}), 200)
 	assertContent(form(http.MethodPut, editPath, url.Values{"occurred_at": {""}}), 200)
-	updated, err := repo.GetByID(ctx, entries[2].ID)
-	if err != nil || updated.OccurredAt != nil || !updated.CreatedAt.Equal(entries[2].CreatedAt) ||
-		updated.YouTubeTakeoutAt == nil || !updated.YouTubeTakeoutAt.Equal(*entries[2].OccurredAt) ||
+	assertTakeoutTime(entries[2])
+	updated := testdb.RequireEntry(t, repo, entries[2].ID)
+	if updated.OccurredAt != nil || !updated.CreatedAt.Equal(entries[2].CreatedAt) ||
 		updated.Description == nil || *updated.Description != "Saved description" ||
 		updated.SummaryText == nil || *updated.SummaryText != "Saved summary" {
-		t.Fatalf("clearing activity should restore creation fallback: %+v, %v", updated, err)
+		t.Fatalf("clearing activity should restore creation fallback: %+v", updated)
 	}
 }

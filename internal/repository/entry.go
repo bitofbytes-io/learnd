@@ -18,25 +18,24 @@ func NewEntryRepository(pool *pgxpool.Pool) *EntryRepository {
 	return &EntryRepository{pool: pool}
 }
 
-// entryColumns lists the entry columns in the order scanEntry reads them.
 const activityTimeSQL = `COALESCE(occurred_at, created_at)`
 
-const entryColumns = `id, created_at, updated_at, source_url, normalized_url, tag, time_spent_seconds, quantity, notes,
-	canonical_url, domain, source_type, title, description, published_at, runtime_seconds, metadata_json,
-	enrichment_status, enrichment_error, enriched_at,
-	summary_text, summary_status, summary_error, summary_provider, summary_model, summary_version, summary_generated_at, occurred_at, youtube_takeout_at`
+// entryColumns lists the entry columns in the order scanEntry reads them.
+const entryColumns = `id, created_at, occurred_at, source_url, normalized_url, tag,
+	time_spent_seconds, quantity, notes,
+	domain, source_type, title, description, runtime_seconds,
+	enrichment_status, enrichment_error,
+	summary_text, summary_status, summary_error`
 
 // scanEntry scans one row selected with entryColumns.
 func scanEntry(row pgx.Row) (*model.Entry, error) {
 	var entry model.Entry
 	err := row.Scan(
-		&entry.ID, &entry.CreatedAt, &entry.UpdatedAt, &entry.SourceURL, &entry.NormalizedURL, &entry.Tag,
+		&entry.ID, &entry.CreatedAt, &entry.OccurredAt, &entry.SourceURL, &entry.NormalizedURL, &entry.Tag,
 		&entry.TimeSpentSeconds, &entry.Quantity, &entry.Notes,
-		&entry.CanonicalURL, &entry.Domain, &entry.SourceType, &entry.Title, &entry.Description,
-		&entry.PublishedAt, &entry.RuntimeSeconds, &entry.MetadataJSON,
-		&entry.EnrichmentStatus, &entry.EnrichmentError, &entry.EnrichedAt,
+		&entry.Domain, &entry.SourceType, &entry.Title, &entry.Description, &entry.RuntimeSeconds,
+		&entry.EnrichmentStatus, &entry.EnrichmentError,
 		&entry.SummaryText, &entry.SummaryStatus, &entry.SummaryError,
-		&entry.SummaryProvider, &entry.SummaryModel, &entry.SummaryVersion, &entry.SummaryGeneratedAt, &entry.OccurredAt, &entry.YouTubeTakeoutAt,
 	)
 	if err != nil {
 		return nil, err
